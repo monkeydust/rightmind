@@ -89,7 +89,9 @@ Steps, in order. Stop and report to the user if any step fails.
    `docker rm -f rightmind_app_1 && docker-compose --env-file .env.prod up -d`
    (without `--env-file .env.prod` every secret comes up blank; this happened on 2026-11-07).
 6. **Verify.** Look for `Ready` in `docker logs rightmind_app_1`, then check the
-   public site through Caddy (port 3001). Report the result to BOSS.
+   public site through Caddy (port 3001). Check the secrets loaded, without printing
+   them: `docker exec rightmind_app_1 sh -c 'echo ${#OPENROUTER_API_KEY} ${#AUTH_SECRET}'`
+   must print two non-zero lengths. Report the result to BOSS.
 
 To roll back: `docker tag rightmind_app:rollback-YYYYMMDD rightmind_app:latest`,
 then repeat step 5. For the code, `git revert` the release commit and push.
