@@ -346,5 +346,9 @@ export async function orchestrateSequentialDebate({
         }),
       },
     });
+
+    if (!cancelled) {
+      await onJobFailed(jobId);
+    }
   }
 }

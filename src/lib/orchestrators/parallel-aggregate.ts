@@ -247,6 +247,7 @@ export async function orchestrateParallelAggregate({
           }),
         },
       });
+      await onJobFailed(jobId);
     }
   }
 }
