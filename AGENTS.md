@@ -86,16 +86,18 @@ Steps, in order. Stop and report to the user if any step fails.
 5. **Deploy**, only after the user or BOSS approves, because a restart kills any
    in-flight job (the startup sweep marks it orphaned). Check for running jobs first.
    `docker-compose` 1.29.2 crashes when recreating containers, so run:
-   `docker rm -f rightmind_app_1 && docker-compose up -d`
+   `docker rm -f rightmind_app_1 && docker-compose --env-file .env.prod up -d`
+   (without `--env-file .env.prod` every secret comes up blank; this happened on 2026-11-07).
 6. **Verify.** Look for `Ready` in `docker logs rightmind_app_1`, then check the
-   site through Caddy (port 3010). Report the result to RESEARCH and the user.
+   public site through Caddy (port 3001). Report the result to BOSS.
 
 To roll back: `docker tag rightmind_app:rollback-YYYYMMDD rightmind_app:latest`,
 then repeat step 5. For the code, `git revert` the release commit and push.
 
 ## Production facts
-- Container `rightmind_app_1` on host port **3010**, and Caddy proxies to 3010.
-  Port 3001 is now used by Caddy itself, so older docs that say 3001 are out of date.
+- Container `rightmind_app_1` listens on host port **3010**. Caddy serves the public
+  site on **3001** and proxies to 3010.
+- Secrets are in `.env.prod`, not `.env`.
 - The SQLite database lives in the `rightmind_sqlite_data` Docker volume.
 - Other apps run on this server (RightRead :3003, RightScribe :3020, and one on :3000).
   Never touch their containers.
