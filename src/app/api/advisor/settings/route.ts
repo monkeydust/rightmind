@@ -28,7 +28,7 @@ export async function GET() {
   });
 
   // Fetch OpenRouter credit balance
-  let credits: { balance: number | null; totalCredits: number | null; totalUsage: number | null; keyUsage: number | null } = {
+  const credits: { balance: number | null; totalCredits: number | null; totalUsage: number | null; keyUsage: number | null } = {
     balance: null, totalCredits: null, totalUsage: null, keyUsage: null,
   };
   const orKey = user?.openRouterKey || process.env.OPENROUTER_API_KEY;

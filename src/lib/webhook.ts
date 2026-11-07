@@ -3,7 +3,7 @@ import crypto from "crypto";
 export async function sendJobWebhook(
   url: string,
   secret: string | null,
-  payload: any
+  payload: unknown
 ) {
   try {
     const body = JSON.stringify(payload);

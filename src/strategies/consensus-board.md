@@ -152,4 +152,4 @@ Five specialist advisors analyse your challenge **simultaneously and independent
 - Speed matters — this is among the faster strategies (~3-9 minutes; Deep Dive is quicker still)
 
 ## Why It Works
-Using genuinely different LLM architectures (Claude, GPT, Gemini, DeepSeek, Grok) produces stronger analysis than prompting a single model with different personas. Each model family has independent reasoning paths and biases, so their agreement carries real signal and their disagreements surface genuine tensions.
+Using genuinely different LLM architectures (Claude, GPT, Gemini, DeepSeek, Grok) produces stronger analysis than prompting a single model with different personas. Each model family has different training data and biases, so a mixed panel reduces but doesn't eliminate shared blind spots: different models still often make the same mistakes. Their agreement is a signal, not proof, and their disagreements surface genuine tensions.

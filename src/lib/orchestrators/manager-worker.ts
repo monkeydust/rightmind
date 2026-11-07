@@ -11,7 +11,7 @@ import { callModel, parseJSON } from "@/lib/llm";
 import { isJobCancelled, clearCancellation } from "@/lib/cancellation";
 import { onJobComplete, onJobFailed, recordedSpend } from "@/lib/job-complete";
 import { buildUserContent } from "@/lib/file-content";
-import { getModelForRole, resolveModelForRole, resolveTierModel } from "@/lib/model-tier";
+import { resolveModelForRole } from "@/lib/model-tier";
 import type {
   StrategyConfig,
   AgentStepProgress,
@@ -59,10 +59,6 @@ function getPrompt(
   if (strategy.judge.role === role) return strategy.judge.systemPrompt;
 
   throw new Error(`No prompt found for role: ${role}`);
-}
-
-function getModel(strategy: StrategyConfig, role: string, tier: ModelTier): string {
-  return getModelForRole(strategy, role, tier);
 }
 
 /** Build reasoning options only if the user opted in */

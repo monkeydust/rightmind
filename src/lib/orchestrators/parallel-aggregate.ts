@@ -51,10 +51,6 @@ function getPrompt(
   throw new Error(`No prompt found for role: ${role}`);
 }
 
-function getModel(strategy: StrategyConfig, role: string, tier: ModelTier): string {
-  return getModelForRole(strategy, role, tier);
-}
-
 function reasoningOpts(includeReasoning?: boolean) {
   if (!includeReasoning) return {};
   return { reasoning: { effort: "medium" as const } };
