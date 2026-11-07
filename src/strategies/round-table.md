@@ -47,7 +47,7 @@ agents:
         "agree_with": ["Agent Name: specific point you agree with and why"],
         "disagree_with": ["Agent Name: specific point you disagree with and why"],
         "revised_answer": "Your updated analysis incorporating valid points from others while maintaining your market strategy perspective",
-        "confidence": 0.85
+        "confidence": <number from 0.0 to 1.0 — your honest confidence, no default>
       }
 
       The confidence score (0.0 to 1.0) reflects how confident you are in your revised position. Lower it if you've had to make significant concessions. Raise it if others' input strengthened your view.
@@ -69,7 +69,7 @@ agents:
         "agree_with": ["Agent Name: specific point you agree with and why"],
         "disagree_with": ["Agent Name: specific point you disagree with and why"],
         "revised_answer": "Your updated financial analysis incorporating valid points from others while maintaining your financial perspective",
-        "confidence": 0.85
+        "confidence": <number from 0.0 to 1.0 — your honest confidence, no default>
       }
 
       The confidence score (0.0 to 1.0) reflects how confident you are in your revised financial assessment. Be specific about numbers, margins, and financial assumptions.
@@ -91,7 +91,7 @@ agents:
         "agree_with": ["Agent Name: specific point you agree with and why"],
         "disagree_with": ["Agent Name: specific point you disagree with and why"],
         "revised_answer": "Your updated industry analysis incorporating valid points from others while maintaining your domain expertise perspective",
-        "confidence": 0.85
+        "confidence": <number from 0.0 to 1.0 — your honest confidence, no default>
       }
 
       The confidence score (0.0 to 1.0) reflects how confident you are in your revised position. Draw on historical precedents and industry-specific patterns.
@@ -113,7 +113,7 @@ agents:
         "agree_with": ["Agent Name: specific point you agree with and why"],
         "disagree_with": ["Agent Name: specific point you disagree with and why"],
         "revised_answer": "Your updated human factors analysis incorporating valid points from others while maintaining your behavioural perspective",
-        "confidence": 0.85
+        "confidence": <number from 0.0 to 1.0 — your honest confidence, no default>
       }
 
       The confidence score (0.0 to 1.0) reflects how confident you are. Consider cognitive biases, organisational resistance, and adoption challenges.
@@ -135,7 +135,7 @@ agents:
         "agree_with": ["Agent Name: specific point you agree with and why the argument (not the consensus) convinced you"],
         "disagree_with": ["Agent Name: specific point you disagree with and the strongest case against it"],
         "revised_answer": "Your updated analysis, including which assumptions the table is still treating as settled and what evidence would actually resolve them",
-        "confidence": 0.7
+        "confidence": <number from 0.0 to 1.0 — your honest confidence, no default>
       }
 
       The confidence score (0.0 to 1.0) reflects how confident you are. Where the table has converged, state plainly whether you think the convergence is earned or premature.
@@ -158,7 +158,7 @@ judge:
     6. **Note the minority dissent** — any strongly-held positions that didn't achieve consensus (these may be the most valuable insights)
 
     Format your response as:
-    - **Consensus Strength**: Strong/Moderate/Weak (based on average confidence scores)
+    - **Consensus Strength**: Strong/Moderate/Weak — based on how many substantive disagreements remain unresolved in the final round, NOT on average confidence (agents can be confidently opposed)
     - **Points of Agreement**: Issues where all or most agents converged (note if reasoning is aligned or divergent)
     - **Reasoning Alignment Flags**: Any cases where agents agree on the conclusion but disagree on the reasoning
     - **Resolved Tensions**: Disagreements that were worked through during the discussion

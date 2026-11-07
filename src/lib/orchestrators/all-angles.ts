@@ -167,15 +167,21 @@ export async function orchestrateAllAngles({
             file,
             modelTier,
           });
-          // Mark done
-          steps[idx].status = "done";
-          steps[idx].completedAt = new Date().toISOString();
-          console.log(`[Job ${jobId}] ${STRATEGY_LABELS[strategyId]} done.`);
         } catch (err) {
-          console.error(`[All Angles] ${strategyId} failed:`, err);
-          steps[idx].status = "failed";
-          steps[idx].completedAt = new Date().toISOString();
+          console.error(`[All Angles] ${strategyId} threw:`, err);
         }
+        // Child orchestrators catch their own errors and record FAILED/CANCELLED
+        // on the child job instead of throwing, so a normal return does NOT mean
+        // success. The child job's stored status is the source of truth.
+        const child = await prisma.advisorJob.findUnique({
+          where: { id: childJobIds[idx] },
+          select: { status: true, report: true },
+        });
+        const succeeded = child?.status === "DONE" && !!child.report;
+        steps[idx].status = succeeded ? "done" : "failed";
+        steps[idx].completedAt = new Date().toISOString();
+        if (succeeded) console.log(`[Job ${jobId}] ${STRATEGY_LABELS[strategyId]} done.`);
+        else console.error(`[All Angles] ${strategyId} did not complete (status: ${child?.status ?? "missing"}).`);
 
         await updateProgress(jobId, "running", steps);
       })
@@ -207,6 +213,12 @@ export async function orchestrateAllAngles({
         report: j.report!,
       }));
 
+    if (strategyReports.length < 3) {
+      throw new Error(
+        `Only ${strategyReports.length}/4 strategy reports available. Need at least 3 for meaningful meta-analysis.`
+      );
+    }
+
     console.log(`[Job ${jobId}] All Angles: ${strategyReports.length} reports collected. Running Meta-Judge...`);
 
     // ───────────────────────────────────────────────────────────────────────
@@ -224,7 +236,16 @@ export async function orchestrateAllAngles({
       .map((r) => `# ${r.label} Report\n\n${r.report}`)
       .join("\n\n===\n\n");
 
-    const judgeUserMsg = `# Original Challenge\n\n${challenge}\n\n===\n\n# Strategy Reports\n\n${reportsText}`;
+    // The judge prompt assumes four reports. If only three arrived, say so
+    // explicitly so the judge doesn't invent a verdict for the missing one.
+    const missing = CHILD_STRATEGIES.filter(
+      (sid) => !strategyReports.some((r) => r.strategyId === sid)
+    ).map((sid) => STRATEGY_LABELS[sid]);
+    const missingNote = missing.length
+      ? `\n\n===\n\n# Missing Strategies\n\nOnly ${strategyReports.length} of ${CHILD_STRATEGIES.length} strategies completed. These did NOT produce a report: ${missing.join(", ")}. Do not include them in strategy_verdicts or key_dimensions, do not infer what they would have concluded, and compute alignment over the ${strategyReports.length} strategies that did report.`
+      : "";
+
+    const judgeUserMsg = `# Original Challenge\n\n${challenge}\n\n===\n\n# Strategy Reports\n\n${reportsText}${missingNote}`;
 
     const judgeResponse = await callModel(
       metaJudgeModel,

@@ -124,6 +124,7 @@ export async function orchestrateMultiRoundConsensus({
       const roundMap = new Map<string, string>();
       const confidenceMap = new Map<string, number>();
       const confidences: number[] = [];
+      const disagreementCounts = new Map<string, number>();
 
       const agentPromises = agents.map(async (agent, idx) => {
         const stepIdx = stepOffset + idx;
@@ -142,6 +143,14 @@ export async function orchestrateMultiRoundConsensus({
           // Round 2+: show all other agents' previous outputs WITH confidence scores
           const prevRound = roundOutputs[round - 2]; // 0-indexed
           const prevConfidences = confidenceScores[round - 2];
+          // The debate rules below depend on the agent's OWN previous position
+          // and confidence, so show them explicitly.
+          const ownConf = prevConfidences?.get(agent.role);
+          const ownConfLabel =
+            ownConf != null
+              ? `Your confidence last round: ${ownConf.toFixed(2)}`
+              : `You did not give a confidence score last round (Round 1 is unscored). Treat your starting confidence as moderate.`;
+          const ownOutput = `# Your Own Previous Analysis (Round ${round - 1})\n\n${ownConfLabel}\n\n${prevRound.get(agent.role) || "(no response)"}`;
           const otherOutputs = agents
             .filter((a) => a.role !== agent.role)
             .map((a) => {
@@ -151,7 +160,7 @@ export async function orchestrateMultiRoundConsensus({
             })
             .join("\n\n---\n\n");
 
-          userMsg = `# Original Challenge\n\n${challenge}\n\n---\n\n# Other Agents' Analyses (Round ${round - 1})\n\nNote: Each agent's confidence score (0.0–1.0) is shown next to their name.\n\nIMPORTANT — Confidence-weighted debate rules:\n- If YOUR confidence from the previous round was HIGH (≥0.8), you should RESIST changing your position unless presented with compelling new evidence or logic you hadn't considered. Don't cave to social pressure.\n- If YOUR confidence was LOW (<0.6), you should be MORE OPEN to revising your position based on high-confidence arguments from others.\n- A high-confidence disagreement from another agent deserves serious engagement. A low-confidence agreement from another agent should not reinforce your view — it may be uninformed agreement.\n- When you agree with another agent, explicitly state whether you agree for the SAME reasons or DIFFERENT reasons. Same-answer-different-reasoning is a flag, not a consensus.\n\n${otherOutputs}\n\n---\n\nRespond with your structured agree/disagree assessment as valid JSON.`;
+          userMsg = `# Original Challenge\n\n${challenge}\n\n---\n\n${ownOutput}\n\n---\n\n# Other Agents' Analyses (Round ${round - 1})\n\nNote: Each agent's confidence score (0.0–1.0) is shown next to their name.\n\nIMPORTANT — Confidence-weighted debate rules:\n- If YOUR confidence from the previous round was HIGH (≥0.8), you should RESIST changing your position unless presented with compelling new evidence or logic you hadn't considered. Don't cave to social pressure.\n- If YOUR confidence was LOW (<0.6), you should be MORE OPEN to revising your position based on high-confidence arguments from others.\n- A high-confidence disagreement from another agent deserves serious engagement. A low-confidence agreement from another agent should not reinforce your view — it may be uninformed agreement.\n- When you agree with another agent, explicitly state whether you agree for the SAME reasons or DIFFERENT reasons. Same-answer-different-reasoning is a flag, not a consensus.\n\n${otherOutputs}\n\n---\n\nRespond with your structured agree/disagree assessment as valid JSON.`;
         }
 
         const response = await callModel(
@@ -193,14 +202,24 @@ export async function orchestrateMultiRoundConsensus({
         if (round > 1) {
           try {
             const parsed: RoundTableResponse = parseJSON(response.content);
-            const conf = parsed.confidence ?? 0.5;
-            confidences.push(conf);
-            confidenceMap.set(agent.role, conf);
+            const conf =
+              typeof parsed.confidence === "number" && Number.isFinite(parsed.confidence)
+                ? Math.min(1, Math.max(0, parsed.confidence))
+                : null;
+            // Missing confidence is recorded as missing — never imputed —
+            // so it can't push the round toward (or away from) consensus.
+            if (conf != null) {
+              confidences.push(conf);
+              confidenceMap.set(agent.role, conf);
+            }
+            const disagreements = Array.isArray(parsed.disagree_with)
+              ? parsed.disagree_with.filter((d) => typeof d === "string" && d.trim().length > 0)
+              : [];
+            disagreementCounts.set(agent.role, disagreements.length);
             roundMap.set(agent.role, parsed.revised_answer || response.content);
           } catch {
-            // If JSON parse fails, just use the raw text
-            confidences.push(0.5);
-            confidenceMap.set(agent.role, 0.5);
+            // Unparseable: keep the raw text, but record no confidence and no
+            // stance — this agent counts as "unknown" for the consensus check.
             roundMap.set(agent.role, response.content);
           }
         } else {
@@ -225,12 +244,24 @@ export async function orchestrateMultiRoundConsensus({
         `# Round ${round}\n\n${roundResults.map((r) => `## ${r.role}\n\n${r.content}`).join("\n\n---\n\n")}`
       );
 
-      // Check consensus (only for rounds 2+)
-      if (round > 1 && confidences.length > 0) {
-        const avgConfidence = confidences.reduce((a, b) => a + b, 0) / confidences.length;
-        console.log(`[Job ${jobId}] Round ${round} avg confidence: ${avgConfidence.toFixed(2)} (threshold: ${consensusThreshold})`);
+      // Check consensus (only for rounds 2+).
+      // Consensus means AGREEMENT, not confidence: five agents confidently
+      // holding opposite positions is not consensus. Stop early only when
+      // every agent returned a parseable stance and a confidence, none of them
+      // still lists a disagreement, and mean confidence clears the threshold.
+      if (round > 1) {
+        const allReported =
+          disagreementCounts.size === agents.length && confidences.length === agents.length;
+        const totalDisagreements = [...disagreementCounts.values()].reduce((a, b) => a + b, 0);
+        const avgConfidence = confidences.length
+          ? confidences.reduce((a, b) => a + b, 0) / confidences.length
+          : 0;
+        console.log(
+          `[Job ${jobId}] Round ${round}: ${disagreementCounts.size}/${agents.length} stances parsed, ` +
+            `${totalDisagreements} open disagreements, avg confidence ${avgConfidence.toFixed(2)} (threshold: ${consensusThreshold})`
+        );
 
-        if (avgConfidence >= consensusThreshold) {
+        if (allReported && totalDisagreements === 0 && avgConfidence >= consensusThreshold) {
           console.log(`[Job ${jobId}] Consensus reached! Skipping remaining rounds.`);
           consensusReached = true;
 
@@ -257,8 +288,8 @@ export async function orchestrateMultiRoundConsensus({
     const judgePrompt = getPrompt(strategy, judgeRole, promptOverrides);
 
     const consensusNote = consensusReached
-      ? `\n\n**Note:** Consensus was reached after ${roundsCompleted} rounds (threshold: ${consensusThreshold}).`
-      : `\n\n**Note:** The full ${roundsCompleted} rounds completed without reaching the consensus threshold of ${consensusThreshold}.`;
+      ? `\n\n**Note:** The discussion stopped early after ${roundsCompleted} rounds because no agent listed any remaining disagreement and mean confidence was at least ${consensusThreshold}.`
+      : `\n\n**Note:** The full ${roundsCompleted} rounds completed and agents still listed open disagreements (or some responses could not be parsed). Do not describe this as a consensus unless the content shows one.`;
 
     const judgeUserMsg = `# Original Challenge\n\n${challenge}\n\n---\n\n${allRoundData.join("\n\n---\n\n")}${consensusNote}`;
 
