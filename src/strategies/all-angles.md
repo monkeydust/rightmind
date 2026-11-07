@@ -18,12 +18,12 @@ arxivPapers:
   - title: "Topologies of Reasoning: Chains, Trees, and Graphs of Thoughts"
     url: "https://arxiv.org/abs/2401.14295"
     insight: "Different reasoning topologies excel at different task types — no single topology dominates"
-  - title: "SMoA: Sparse Mixture-of-Agents"
-    url: "https://arxiv.org/abs/2411.03284"
-    insight: "Diverse agent topologies produce structurally independent reasoning paths"
+  - title: "Mixture-of-Agents Enhances Large Language Model Capabilities"
+    url: "https://arxiv.org/abs/2406.04692"
+    insight: "An aggregator that reads several independent answers can outperform each of them; the Meta-Judge plays this role across strategies"
   - title: "Conformal Social Choice for Multi-Agent Deliberation"
     url: "https://arxiv.org/abs/2604.07667"
-    insight: "Cross-method consensus provides statistical confidence guarantees that single methods cannot"
+    insight: "Consensus is not correctness: calibrate when to act on agreement and when to escalate. RightMind does not implement this calibration yet"
 agents: []
 judge:
   role: "Meta-Judge"
