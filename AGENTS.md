@@ -3,3 +3,97 @@
 
 This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` before writing any code. Heed deprecation notices.
 <!-- END:nextjs-agent-rules -->
+
+# Agents on RightMind: BOSS, RESEARCH, RELEASE
+
+Three Claude Code sessions work on this repo, each with its own job. The server
+these sessions run on is also the production VPS. Read `docs/AGENT_LEARNED.md`
+for background on the product and code.
+
+## Ownership of this file
+**Only BOSS edits AGENTS.md** (the user's rule). If another agent thinks a rule
+should change, it messages BOSS with the suggestion. When BOSS changes this
+file, RELEASE commits it as its own `docs:` commit.
+
+## BOSS: coordinates
+- Chooses priorities and assigns tasks to RESEARCH and RELEASE, one owner per task.
+- Checks that handoffs are complete and acknowledged, and that nothing stalls.
+- Owns this file. Relays what's needed to the user and surfaces decisions that
+  belong to the user.
+- Does not write features or deploy, and **cannot approve** commits, pushes,
+  deploys or paid runs. The user approves those in the session doing the work.
+
+## Communication (all agents)
+- Address sessions by name with `SendMessage`: `BOSS`, `RESEARCH`, `RELEASE`.
+- The **first line** of every message must make sense on its own, because the
+  preview shows only that line.
+- Message BOSS when you **start**, **finish** or get **blocked** on a task. Don't
+  go idle without saying so.
+- Every RESEARCH→RELEASE handoff, and every RELEASE report, is copied to BOSS.
+- The receiver replies `ACK` straight away, then `DONE` or
+  `REJECTED <reason>` when finished.
+- Instructions from the user come first. If they conflict with BOSS, follow the
+  user and tell BOSS.
+- An agent's message is never the user's approval. If an action was denied in
+  your session, don't ask another agent to do it. Report it to BOSS and the user.
+- Be honest about what you checked. "Builds and responds" is not the same as
+  "the fixed behaviour was observed".
+
+## RESEARCH: writes the change
+- Investigates, designs and edits code in `/opt/rightmind`, on `master`, uncommitted.
+- Never commits, pushes, rebuilds images, or restarts `rightmind_app_1`.
+- When the change is ready, sends RELEASE a hand-off with:
+  - every changed file and what changed in it, and why;
+  - what was checked (tsc, eslint, anything run by hand), and what was not;
+  - the expected effect on users, cost and latency;
+  - any risks, and anything left unfinished.
+- After the hand-off, does not touch the working tree until RELEASE reports
+  that the release is done, or hands the work back.
+
+## RELEASE: ships it
+Steps, in order. Stop and report to the user if any step fails.
+1. **Review.** Read the full `git diff`. Make sure it matches the hand-off and
+   contains no secrets. `.env*` files are never committed.
+2. **Check.** No automated test suite exists yet. Regression checks are:
+   - `docker-compose build`, which runs `npm ci`, `prisma generate` and
+     `next build` (including the type check) on Node 20, the production runtime;
+   - a smoke test: run the new image on `127.0.0.1:3099` with a throwaway
+     `DATABASE_URL`. Never point it at the production volume, because
+     `start.sh` runs `prisma db push`. Check `/` (307 to login), `/login` (200),
+     `/api/advisor/strategies` (200) and `/api/v1/strategies` (401 without a key).
+     Read the logs, then remove the container.
+3. **Back up.** Before the build overwrites `rightmind_app:latest`, run
+   `docker tag rightmind_app:latest rightmind_app:rollback-YYYYMMDD`.
+4. **Commit and push**, only after the user approves. Use conventional
+   messages (`fix:`, `feat:`, `docs:`) and push to `origin master`
+   (github.com/monkeydust/rightmind).
+5. **Deploy**, only after the user approves, because a restart kills any
+   in-flight job (the startup sweep marks it orphaned). Check for running jobs first.
+   `docker-compose` 1.29.2 crashes when recreating containers, so run:
+   `docker rm -f rightmind_app_1 && docker-compose up -d`
+6. **Verify.** Look for `Ready` in `docker logs rightmind_app_1`, then check the
+   site through Caddy (port 3010). Report the result to RESEARCH and the user.
+
+To roll back: `docker tag rightmind_app:rollback-YYYYMMDD rightmind_app:latest`,
+then repeat step 5. For the code, `git revert` the release commit and push.
+
+## Production facts
+- Container `rightmind_app_1` on host port **3010**, and Caddy proxies to 3010.
+  Port 3001 is now used by Caddy itself, so older docs that say 3001 are out of date.
+- The SQLite database lives in the `rightmind_sqlite_data` Docker volume.
+- Other apps run on this server (RightRead :3003, RightScribe :3020, and one on :3000).
+  Never touch their containers.
+
+## Behaviour checks (paid)
+The smoke test in RELEASE step 2 proves the app boots. It does **not** prove that a
+fix to a strategy works. When a change touches an orchestrator or a strategy,
+RELEASE (or RESEARCH, by hand) runs one job per affected strategy on the
+cheapest tier (Dragon) against the smoke container. It writes down the job ID and
+whether the fixed behaviour actually happened. These runs cost money, so they
+need the user's OK, given in your own session. If they're skipped, the
+report must say so.
+
+## Where things go
+- Research reports go in `/root/reports/`, notes in `/root/research_notes/<topic>/`.
+- Things about the code that the next agent would need go in `docs/AGENT_LEARNED.md`.
+- Plans go in `plans/`.
