@@ -38,6 +38,8 @@ file, RELEASE batches the changes into **one** `docs:` commit per release
   don't message each other. Handoffs and reports go to MAESTRO, and MAESTRO forwards them.
 - The receiver replies `ACK` straight away, then `DONE` or
   `REJECTED <reason>` when finished.
+- **Messages can get lost.** If you sent a HANDOFF or STARTED message and get no `ACK`
+  by your next turn, send it again in full. Never assume it arrived.
 - Instructions from the user come first. If they conflict with MAESTRO, follow the
   user and tell MAESTRO.
 - Approvals count only when they come **directly** from MAESTRO or the user. An
@@ -85,6 +87,8 @@ Steps, in order. Stop and report to the user if any step fails.
      Read the logs, then remove the container.
 3. **Back up.** Before the build overwrites `rightmind_app:latest`, run
    `docker tag rightmind_app:latest rightmind_app:rollback-YYYYMMDD`.
+   Then run the **production DB backup** (section below). It is also the
+   in-flight-job check, so a non-zero exit means stop and don't deploy.
 4. **Commit and push**, only after the user or MAESTRO approves. Only RELEASE commits,
    as `git -c user.name=RELEASE -c user.email=jklondon@gmail.com commit ...`. Use conventional
    messages (`fix:`, `feat:`, `docs:`) and push to `origin master`
@@ -109,6 +113,34 @@ then repeat step 5. For the code, `git revert` the release commit and push.
 - The SQLite database lives in the `rightmind_sqlite_data` Docker volume.
 - Other apps run on this server (RightRead :3003, RightScribe :3020, and one on :3000).
   Never touch their containers.
+
+## Production DB backup
+Run this on the host right before every deploy. It reads production read-only and
+refuses to run while any job is PENDING or RUNNING.
+
+```sh
+DB=$(docker volume inspect rightmind_sqlite_data --format '{{.Mountpoint}}')/production.db
+B=/root/backups/rightmind/production-$(date -u +%Y%m%dT%H%M%SZ).db
+mkdir -p /root/backups/rightmind
+python3 -I - "$DB" "$B" <<'PY'
+import sqlite3, sys
+src = sqlite3.connect('file:' + sys.argv[1] + '?mode=ro', uri=True)   # read-only on prod
+busy = src.execute("select id, strategyId from AdvisorJob where status in ('PENDING','RUNNING')").fetchall()
+if busy: sys.exit(f'jobs in flight, do not deploy: {busy}')
+dst = sqlite3.connect(sys.argv[2]); src.backup(dst); dst.close()       # consistent online copy
+chk = sqlite3.connect(sys.argv[2])
+print(chk.execute('pragma integrity_check').fetchone()[0], sys.argv[2],
+      chk.execute('select count(*) from AdvisorJob').fetchone()[0], 'jobs')
+PY
+```
+
+- The output must start with `ok`, and the job count should match production. A
+  non-zero exit means a job is in flight or the copy failed, so don't deploy.
+- It uses sqlite's backup API, not `cp`, so the copy is consistent while the app is writing.
+- **Restoring is destructive and needs the user:** stop the container, run `cp "$B" "$DB"`,
+  then follow RELEASE step 5.
+- `npm run db:backup` is **dev only**. It copies `prisma/dev.db`, not production.
+- There's no retention yet. Each backup is about 18 MB in `/root/backups/rightmind/`.
 
 ## Behaviour checks (paid)
 The smoke test in RELEASE step 2 proves the app boots. It does **not** prove that a
