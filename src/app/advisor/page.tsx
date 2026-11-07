@@ -4,6 +4,7 @@ import { useState, useEffect, useRef, useCallback } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { StrategyDiagram } from "@/components/StrategyDiagram";
+import { parseRefined, finaliseRefined } from "@/lib/refine-markup";
 
 interface AgentSummary {
   role: string;
@@ -195,11 +196,10 @@ function ChallengeSection({
 
   const answeredCount = answers.filter((a) => a.selected.length > 0).length;
 
-  /** Render text with [[brackets]] as highlighted spans */
+  /** Render [[from your answers]] in teal and {{assumed}} with a dashed claret underline */
   function renderHighlighted(text: string) {
-    const parts = text.split(/(\[\[.*?\]\])/g);
-    return parts.map((part, i) => {
-      if (part.startsWith("[[") && part.endsWith("]]")) {
+    return parseRefined(text).map((seg, i) => {
+      if (seg.kind === "answer") {
         return (
           <span
             key={i}
@@ -209,17 +209,30 @@ function ChallengeSection({
               padding: "0 2px",
             }}
           >
-            {part.slice(2, -2)}
+            {seg.text}
           </span>
         );
       }
-      return <span key={i}>{part}</span>;
+      if (seg.kind === "assumed") {
+        return (
+          <span
+            key={i}
+            title="Assumed: you didn't say this. It will be kept as an assumption."
+            style={{ borderBottom: "1px dashed var(--claret)", padding: "0 1px" }}
+          >
+            {seg.text}
+            <span style={{ fontSize: "10px", color: "var(--claret)", marginLeft: "3px" }}>(assumed)</span>
+          </span>
+        );
+      }
+      return <span key={i}>{seg.text}</span>;
     });
   }
 
   function acceptRefined() {
-    // Strip [[brackets]] and set as challenge
-    const clean = refinedPreview.replace(/\[\[/g, "").replace(/\]\]/g, "");
+    // Answer spans become plain text; assumptions stay tagged "(assumed)" so
+    // strategies don't treat invented details as the user's facts.
+    const clean = finaliseRefined(refinedPreview);
     setChallenge(clean);
     setRefineState("done");
     setRefinedPreview("");
@@ -364,7 +377,7 @@ function ChallengeSection({
               Refined challenge
             </span>
             <span style={{ fontSize: "10px", color: "var(--grey-light)" }}>
-              Highlighted = new detail from your answers
+              Highlighted = from your answers · dashed = assumed
             </span>
           </div>
           <div
