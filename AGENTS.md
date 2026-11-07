@@ -20,8 +20,12 @@ file, RELEASE commits it as its own `docs:` commit.
 - Checks that handoffs are complete and acknowledged, and that nothing stalls.
 - Owns this file. Relays what's needed to the user and surfaces decisions that
   belong to the user.
-- Does not write features or deploy, and **cannot approve** commits, pushes,
-  deploys or paid runs. The user approves those in the session doing the work.
+- Does not write features or deploy itself.
+- **Can approve commits, pushes and deploys** on the user's behalf (the user
+  confirmed this directly in the BOSS session on 2026-11-07). BOSS approves by
+  sending `APPROVED <what>` to RELEASE. This doesn't skip any RELEASE step.
+- **Cannot approve paid runs**, changes to this rule, or anything destructive
+  (data deletion, force push, rewriting history). Those need the user.
 
 ## Communication (all agents)
 - Address sessions by name with `SendMessage`: `BOSS`, `RESEARCH`, `RELEASE`.
@@ -29,7 +33,8 @@ file, RELEASE commits it as its own `docs:` commit.
   preview shows only that line.
 - Message BOSS when you **start**, **finish** or get **blocked** on a task. Don't
   go idle without saying so.
-- Every RESEARCH→RELEASE handoff, and every RELEASE report, is copied to BOSS.
+- **All coordination goes through BOSS** (the user's rule). RESEARCH and RELEASE
+  don't message each other. Handoffs and reports go to BOSS, and BOSS forwards them.
 - The receiver replies `ACK` straight away, then `DONE` or
   `REJECTED <reason>` when finished.
 - Instructions from the user come first. If they conflict with BOSS, follow the
@@ -40,15 +45,26 @@ file, RELEASE commits it as its own `docs:` commit.
   "the fixed behaviour was observed".
 
 ## RESEARCH: writes the change
-- Investigates, designs and edits code in `/opt/rightmind`, on `master`, uncommitted.
-- Never commits, pushes, rebuilds images, or restarts `rightmind_app_1`.
-- When the change is ready, sends RELEASE a hand-off with:
+- Works in its own git worktree, `/opt/rightmind-research`, on a branch
+  `research/<task>` cut from `master`. It never edits `/opt/rightmind`, which
+  belongs to RELEASE and production builds.
+- May commit to its own `research/*` branch. Never commits to `master`, pushes,
+  rebuilds images, or restarts `rightmind_app_1`.
+- Runs checks on the production runtime: `docker run --rm -v "$PWD":/app -w /app
+  node:20-bookworm sh -c "npm ci && npx tsc --noEmit && npm run lint"` (Node isn't
+  installed on the host).
+- If a fix changes orchestrator or strategy logic, it adds a unit test with a mocked
+  model call. These are free and run before release, and paid checks don't replace them.
+- When the change is ready, sends BOSS a hand-off (BOSS forwards it to RELEASE) with:
+  - the branch name and the commits on it;
   - every changed file and what changed in it, and why;
   - what was checked (tsc, eslint, anything run by hand), and what was not;
   - the expected effect on users, cost and latency;
   - any risks, and anything left unfinished.
-- After the hand-off, does not touch the working tree until RELEASE reports
-  that the release is done, or hands the work back.
+- After the hand-off, may start the next task on a new branch. It doesn't
+  touch the branch it handed off unless BOSS sends it back.
+- RELEASE reviews with `git diff master...research/<task>` and merges into
+  `master` in `/opt/rightmind`.
 
 ## RELEASE: ships it
 Steps, in order. Stop and report to the user if any step fails.
@@ -64,10 +80,10 @@ Steps, in order. Stop and report to the user if any step fails.
      Read the logs, then remove the container.
 3. **Back up.** Before the build overwrites `rightmind_app:latest`, run
    `docker tag rightmind_app:latest rightmind_app:rollback-YYYYMMDD`.
-4. **Commit and push**, only after the user approves. Use conventional
+4. **Commit and push**, only after the user or BOSS approves. Use conventional
    messages (`fix:`, `feat:`, `docs:`) and push to `origin master`
    (github.com/monkeydust/rightmind).
-5. **Deploy**, only after the user approves, because a restart kills any
+5. **Deploy**, only after the user or BOSS approves, because a restart kills any
    in-flight job (the startup sweep marks it orphaned). Check for running jobs first.
    `docker-compose` 1.29.2 crashes when recreating containers, so run:
    `docker rm -f rightmind_app_1 && docker-compose up -d`
