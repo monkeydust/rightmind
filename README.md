@@ -20,7 +20,7 @@ https://github.com/user-attachments/assets/91ec217e-3f54-434e-bc2f-a0661a6f1a06
 
 **3. Synthesise** - A Judge reads everything the agents produced and writes the final report. Where they agreed, where they disagreed, what the verdict is, and what you should actually do next.
 
-**4. Follow up** - Read the report, then ask follow-up questions. Want to drill into something specific? Challenge a conclusion? Each follow-up runs through the same multi-agent pipeline and sees the full conversation history.
+**4. Follow up** - Read the report, then ask follow-up questions. Want to drill into something specific? Challenge a conclusion? Follow-ups are answered by a single model (`openai/gpt-5.6-terra`) that sees your original challenge, the report and every earlier follow-up. They don't re-run the multi-agent panel.
 
 ## Four strategies
 
@@ -28,8 +28,8 @@ Different problems need different approaches.
 
 | Strategy | How it works | Good for |
 |---|---|---|
-| 🏛️ **Consensus Board** | Five specialists analyse independently, then a judge pulls it together. Based on [Mixture-of-Agents](https://arxiv.org/abs/2411.03284). | Open-ended strategic questions |
-| 🔬 **Deep Dive** | A manager breaks your challenge into sub-tasks, specialists tackle each one in depth, then it's all integrated. Based on [hierarchical decomposition](https://arxiv.org/abs/2604.08931). | Complex problems with lots of dimensions |
+| 🏛️ **Consensus Board** | Five specialists analyse independently, then a judge pulls it together. Based on [Mixture-of-Agents](https://arxiv.org/abs/2406.04692). | Open-ended strategic questions |
+| 🔬 **Deep Dive** | A manager breaks your challenge into sub-tasks, specialists tackle each one in depth, then it's all integrated. Informed by [hierarchical decomposition research](https://arxiv.org/abs/2603.11445). | Complex problems with lots of dimensions |
 | ⚔️ **Stress Tester** | Someone builds the case, a devil's advocate tears it apart, a refiner strengthens what survives. Capped at 2 rounds so it doesn't [go off the rails](https://arxiv.org/abs/2502.19559). | When you've already got a plan and want it pressure-tested |
 | 🤝 **Round Table** | Multi-round discussion where agents score how much they agree or disagree with each other. Confidence scores feed forward into the next round. [Role-anchored](https://arxiv.org/abs/2604.19005) so nobody just caves to peer pressure. | Nuanced stuff that needs genuine negotiation |
 
@@ -37,7 +37,7 @@ Different problems need different approaches.
 
 ## Why different models matter
 
-This uses models from **five different providers**: Anthropic Claude, OpenAI GPT, Google Gemini, DeepSeek R1, and xAI Grok. Each was trained on different data, with different architectures, by different teams with different priorities. [Research shows](https://arxiv.org/abs/2505.16997) that this kind of architectural diversity produces genuinely independent reasoning. That's what you want when you're trying to surface blind spots.
+This uses models from **five different providers**: Anthropic Claude, OpenAI GPT, Google Gemini, DeepSeek R1, and xAI Grok. Each was trained on different data, with different architectures, by different teams with different priorities. [Research shows](https://arxiv.org/abs/2505.16997) that mixing model families improves results over one model with different prompts. It helps, but it isn't full independence: [different models often make the same mistakes](https://arxiv.org/abs/2506.07962), especially the strongest ones. A mixed panel reduces shared blind spots; it doesn't eliminate them.
 
 ### Who's on the panel
 
@@ -62,7 +62,7 @@ Tick **Dragon** on the submit bar and the whole panel switches to a cheaper rost
 
 Measured on the identical challenge, not estimated. Dragon came out **14× cheaper and nearly 2× faster** — the cheaper models also think and search less, so they burn far fewer tokens.
 
-The diversity argument survives intact, because Dragon is still six independent labs: **DeepSeek**, **MiniMax**, **Tencent**, **ByteDance**, **Moonshot**, and **Zhipu**. It's arguably the sharper test of the whole premise — if a heterogeneous panel of cheap models beats one expensive model, that's the strongest version of the claim.
+Dragon keeps the same kind of diversity, because it is still six independent labs: **DeepSeek**, **MiniMax**, **Tencent**, **ByteDance**, **Moonshot**, and **Zhipu**. It's arguably the sharper test of the whole premise — if a heterogeneous panel of cheap models beats one expensive model, that's the strongest version of the claim. That test hasn't been run yet: the cost and speed above are measured, but Dragon's report quality hasn't been formally compared with the premium roster.
 
 Jobs are labelled with a 🐉 DRAGON badge so you always know which roster produced a report. Worth knowing: these models are served by their respective labs' providers, which may matter if you have data-residency or procurement constraints.
 
@@ -75,7 +75,7 @@ If that's too rich, the levers are in `src/strategies/*.md` and `src/lib/llm.ts`
 ## Things worth knowing about
 
 - **Smart Refine** classifies your problem type and picks the strategy, so you don't need to know anything about multi-agent AI
-- **Follow-up conversations** that chain together, each one seeing the full history
+- **Follow-up conversations** that chain together, each one seeing the full history (answered by a single model, not the full panel)
 - **Live web search** on every agent so you get current data, not stale training knowledge
 - **PDF export** for any analysis
 - **Reasoning traces** so you can see what each model was actually thinking, not just the polished output
@@ -88,21 +88,23 @@ If that's too rich, the levers are in `src/strategies/*.md` and `src/lib/llm.ts`
 
 ## The research behind it
 
-Every design decision maps to published multi-agent AI research:
+Design decisions draw on published multi-agent AI research. Where an idea isn't implemented yet, the note says so:
 
-- [SMoA: Sparse Mixture-of-Agents](https://arxiv.org/abs/2411.03284) - Sparse agent selection beats dense all-to-all
+- [Mixture-of-Agents](https://arxiv.org/abs/2406.04692) - Several models answer independently and an aggregator synthesises them, beating any single model in the mix
+- [SMoA: Sparse Mixture-of-Agents](https://arxiv.org/abs/2411.03284) - Sparse agent selection beats dense all-to-all (not used yet; every agent always runs)
 - [X-MAS: Heterogeneous LLMs](https://arxiv.org/abs/2505.16997) - Diverse architectures outperform same model with different prompts
+- [Correlated Errors in LLMs](https://arxiv.org/abs/2506.07962) - Different models often make the same mistake, so diversity reduces but doesn't eliminate shared blind spots
 - [More Agents Is All You Need](https://arxiv.org/abs/2402.05120) - More agents improves accuracy through majority-vote convergence
 - [The Crowd Without People](https://link.springer.com/article/10.1007/s10726-026-09993-w) - Agent heterogeneity and structured collaboration outperform stronger individual models
 - [Topologies of Reasoning](https://arxiv.org/abs/2401.14295) - No single topology dominates; different structures suit different tasks
 - [ReConcile](https://arxiv.org/abs/2309.13007) - Multi-round agree/disagree produces better outputs than parallel-only
 - [RADAR](https://arxiv.org/abs/2604.19005) - Role anchoring prevents conformity under social pressure
-- [Multi-Agent Adversarial Debate](https://arxiv.org/abs/2401.05998) - Adversarial debate improves reasoning robustness
+- [Tutor-Student Interaction (PETITE)](https://arxiv.org/abs/2604.08931) - A critic's feedback plus a refiner's revision matches or beats debate with fewer tokens (Stress Tester's critique-then-refine loop)
 - [Problem Drift in Debate](https://arxiv.org/abs/2502.19559) - Debates beyond 2-3 rounds drift; re-inject the original problem
-- [Conformal Social Choice](https://arxiv.org/abs/2604.07667) - Consensus across independent methods gives statistical confidence
-- [Tutor-Student Interaction](https://arxiv.org/abs/2604.08931) - Hierarchical decomposition outperforms flat debate for complex problems
-- [Consistency Illusion](https://arxiv.org/) - Agents can agree on answers while reasoning diverges; grounded debate protocols fix this
-- [Confidence-Modulated Debate](https://arxiv.org/) - Calibrated confidence levels improve debate outcomes vs uniform belief updates
+- [Conformal Social Choice](https://arxiv.org/abs/2604.07667) - Consensus isn't correctness; calibrates when to act on agreement and when to escalate (RightMind doesn't implement the calibration yet)
+- [Verified Multi-Agent Orchestration (VMAO)](https://arxiv.org/abs/2603.11445) - Decompose, run sub-questions in parallel, verify and re-plan weak ones (Deep Dive decomposes but doesn't verify yet)
+- [Towards a Science of Scaling Agent Systems](https://arxiv.org/abs/2512.08296) - Multi-agent helps on decomposable tasks and can hurt on sequential ones
+- [Demystifying Multi-Agent Debate](https://arxiv.org/abs/2601.19921) - Calibrated confidence and diverse starting answers beat both standard debate and majority voting
 
 ---
 

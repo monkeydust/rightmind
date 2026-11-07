@@ -13,9 +13,12 @@ estimatedLatency:
   instant: "~1-4 min"
   overnight: "≤24 hours"
 arxivPapers:
-  - title: "Enhancing LLM Problem Solving via Tutor-Student Multi-Agent Interaction"
-    url: "https://arxiv.org/abs/2604.08931"
-    insight: "Hierarchical decomposition outperforms flat debate for complex, multi-step problems"
+  - title: "Verified Multi-Agent Orchestration: A Plan-Execute-Verify-Replan Framework for Complex Query Resolution"
+    url: "https://arxiv.org/abs/2603.11445"
+    insight: "Decomposing a query into parallel sub-questions, then verifying and re-planning weak ones, raised completeness from 3.1 to 4.2 (of 5) on market-research queries. RightMind decomposes but does not yet verify sub-results"
+  - title: "Towards a Science of Scaling Agent Systems"
+    url: "https://arxiv.org/abs/2512.08296"
+    insight: "Multi-agent coordination helps most on decomposable tasks (+80.8%) and can hurt on sequential ones (-70%); fit between task and architecture decides"
 agents:
   - role: "Manager"
     model: "openai/gpt-5.6-terra"

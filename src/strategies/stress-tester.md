@@ -13,9 +13,9 @@ estimatedLatency:
   instant: "~5-12 min"
   overnight: "≤24 hours"
 arxivPapers:
-  - title: "Combating Adversarial Attacks with Multi-Agent Debate"
-    url: "https://arxiv.org/abs/2401.05998"
-    insight: "Adversarial debate significantly improves reasoning robustness"
+  - title: "Enhancing LLM Problem Solving via Tutor-Student Multi-Agent Interaction"
+    url: "https://arxiv.org/abs/2604.08931"
+    insight: "A critic giving evaluative feedback and a solver refining in response matched or beat debate and self-refine baselines with fewer tokens (on coding tasks)"
   - title: "Stay Focused: Problem Drift in Multi-Agent Debate"
     url: "https://arxiv.org/abs/2502.19559"
     insight: "Debates beyond 2-3 rounds cause drift; must re-inject original challenge"

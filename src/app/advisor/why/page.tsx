@@ -82,8 +82,9 @@ export default function WhyPage() {
             different personas
           </a>{" "}
           because different model families (Claude, GPT, Gemini, DeepSeek, Grok)
-          have genuinely independent reasoning paths and biases. Their agreement
-          carries real signal. Their disagreements surface real tensions.
+          have different training data and biases. Their errors still overlap,
+          so agreement is a signal, not proof, and their disagreements surface
+          real tensions.
         </p>
         <p>
           RightMind doesn&apos;t just give you an answer. It gives you an answer
@@ -158,24 +159,24 @@ export default function WhyPage() {
               icon: "🏛️",
               name: "Consensus Board",
               desc: "Five specialists analyse independently, then a judge synthesises. Based on the Mixture-of-Agents paradigm.",
-              cite: "https://arxiv.org/abs/2411.03284",
-              citeLabel: "SMoA",
+              cite: "https://arxiv.org/abs/2406.04692",
+              citeLabel: "Mixture-of-Agents",
               best: "Open-ended strategic questions",
             },
             {
               icon: "🔬",
               name: "Deep Dive",
               desc: "A manager decomposes your challenge into sub-tasks, specialists solve each in depth, then a manager integrates.",
-              cite: "https://arxiv.org/abs/2604.08931",
-              citeLabel: "Tutor-Student Interaction",
+              cite: "https://arxiv.org/abs/2603.11445",
+              citeLabel: "Verified Multi-Agent Orchestration",
               best: "Complex multi-dimensional problems",
             },
             {
               icon: "⚔️",
               name: "Stress Tester",
               desc: "Adversarial debate: a proposer builds the case, a devil's advocate attacks it, a refiner strengthens it. Capped at 2 rounds to prevent drift.",
-              cite: "https://arxiv.org/abs/2401.05998",
-              citeLabel: "Multi-Agent Debate",
+              cite: "https://arxiv.org/abs/2604.08931",
+              citeLabel: "Tutor-Student Interaction",
               best: "Testing an existing idea or plan",
             },
             {
@@ -263,10 +264,15 @@ export default function WhyPage() {
           data, with different architectures, by different teams with different
           priorities.{" "}
           <Cite href="https://arxiv.org/abs/2505.16997">
-            Research confirms
+            Research shows
           </Cite>{" "}
-          that this architectural diversity produces genuinely independent
-          reasoning paths. And{" "}
+          that mixing model families beats one model with different prompts.
+          It isn&apos;t full independence:{" "}
+          <Cite href="https://arxiv.org/abs/2506.07962">
+            different models often make the same mistakes
+          </Cite>
+          , so a mixed panel reduces shared blind spots rather than eliminating
+          them. And{" "}
           <Cite href="https://link.springer.com/article/10.1007/s10726-026-09993-w">
             peer-reviewed studies
           </Cite>{" "}
@@ -319,17 +325,14 @@ export default function WhyPage() {
           <li style={{ marginBottom: "8px" }}>
             <strong>Reasoning alignment checks</strong>: Judges don&apos;t just
             check whether agents agree &mdash; they check whether agents agree{" "}
-            <em>for the same reasons</em>.{" "}
-            <Cite href="https://arxiv.org/">
-              Research on the &ldquo;consistency illusion&rdquo;
-            </Cite>{" "}
-            shows that agents can converge on an answer while their reasoning
-            diverges. Our judges detect and flag these false consensuses.
+            <em>for the same reasons</em>. Agents can converge on an answer while
+            their reasoning diverges, so our judges are told to flag these false
+            consensuses.
           </li>
           <li style={{ marginBottom: "8px" }}>
             <strong>Confidence-modulated debate</strong>: In the Round Table,
             agents with high confidence{" "}
-            <Cite href="https://arxiv.org/">
+            <Cite href="https://arxiv.org/abs/2601.19921">
               resist changing their position
             </Cite>{" "}
             unless confronted with genuinely new evidence, while low-confidence
@@ -348,26 +351,28 @@ export default function WhyPage() {
       <section id="research">
       <Section number="06" title="Built on research, not hype">
         <p>
-          Every architectural decision in RightMind is grounded in peer-reviewed
-          multi-agent AI research. Here are the key papers that shaped the
-          platform:
+          RightMind&apos;s design draws on published multi-agent AI research.
+          Here are the key papers that shaped the platform. Where an idea
+          isn&apos;t implemented yet, the note says so:
         </p>
         <div style={{ display: "grid", gap: "8px", marginTop: "12px" }}>
           {[
-            { title: "SMoA: Sparse Mixture-of-Agents", url: "https://arxiv.org/abs/2411.03284", insight: "Sparse agent selection beats dense all-to-all approaches" },
+            { title: "Mixture-of-Agents", url: "https://arxiv.org/abs/2406.04692", insight: "Several models answer independently and an aggregator synthesises them, beating any single model in the mix" },
+            { title: "SMoA: Sparse Mixture-of-Agents", url: "https://arxiv.org/abs/2411.03284", insight: "Sparse agent selection beats dense all-to-all approaches (not used yet; every agent always runs)" },
             { title: "X-MAS: Heterogeneous LLMs", url: "https://arxiv.org/abs/2505.16997", insight: "Diverse model architectures outperform single models with different prompts" },
+            { title: "Correlated Errors in LLMs", url: "https://arxiv.org/abs/2506.07962", insight: "Different models often make the same mistake, so diversity reduces but doesn't eliminate shared blind spots" },
             { title: "More Agents Is All You Need", url: "https://arxiv.org/abs/2402.05120", insight: "Scaling agent count improves accuracy via majority-vote convergence" },
             { title: "The Crowd Without People", url: "https://link.springer.com/article/10.1007/s10726-026-09993-w", insight: "Agent heterogeneity and structured collaboration outperform stronger individual models" },
             { title: "Topologies of Reasoning", url: "https://arxiv.org/abs/2401.14295", insight: "No single reasoning topology dominates; different structures excel at different tasks" },
             { title: "ReConcile: Round-Table Consensus", url: "https://arxiv.org/abs/2309.13007", insight: "Structured multi-round agree/disagree produces richer outputs than parallel-only" },
             { title: "RADAR: Role-Anchored Reasoning", url: "https://arxiv.org/abs/2604.19005", insight: "Strict role anchoring prevents agents from conforming under social pressure" },
-            { title: "Multi-Agent Adversarial Debate", url: "https://arxiv.org/abs/2401.05998", insight: "Adversarial debate significantly improves reasoning robustness" },
+            { title: "Tutor-Student Interaction (PETITE)", url: "https://arxiv.org/abs/2604.08931", insight: "A critic's feedback plus a refiner's revision matches or beats debate with fewer tokens" },
             { title: "Problem Drift in Multi-Agent Debate", url: "https://arxiv.org/abs/2502.19559", insight: "Debates beyond 2-3 rounds cause drift; must re-inject the original problem" },
-            { title: "Conformal Social Choice", url: "https://arxiv.org/abs/2604.07667", insight: "Consensus across independent methods provides statistical confidence guarantees" },
-            { title: "Tutor-Student Multi-Agent Interaction", url: "https://arxiv.org/abs/2604.08931", insight: "Hierarchical decomposition outperforms flat debate for complex problems" },
+            { title: "Conformal Social Choice", url: "https://arxiv.org/abs/2604.07667", insight: "Consensus isn't correctness; calibrates when to act on agreement and when to escalate (not implemented yet)" },
+            { title: "Verified Multi-Agent Orchestration (VMAO)", url: "https://arxiv.org/abs/2603.11445", insight: "Decompose, run sub-questions in parallel, then verify and re-plan weak ones (Deep Dive doesn't verify yet)" },
+            { title: "Towards a Science of Scaling Agent Systems", url: "https://arxiv.org/abs/2512.08296", insight: "Multi-agent helps on decomposable tasks and can hurt on sequential ones" },
             { title: "Sparse Communication Topology", url: "https://arxiv.org/abs/2406.11776", insight: "Linear chains beat dense all-to-all for structured debate" },
-            { title: "The Consistency Illusion", url: "https://arxiv.org/", insight: "Multi-agent consensus can hide reasoning misalignment; grounded debate protocols fix this" },
-            { title: "Confidence-Modulated Debate", url: "https://arxiv.org/", insight: "Calibrated confidence levels improve debate quality vs uniform belief updates" },
+            { title: "Demystifying Multi-Agent Debate", url: "https://arxiv.org/abs/2601.19921", insight: "Calibrated confidence and diverse starting answers beat both standard debate and majority voting" },
           ].map((p, i) => (
             <div key={`${i}-${p.title}`} style={{ display: "flex", gap: "10px", alignItems: "baseline" }}>
               <span style={{ fontSize: "11px", color: "var(--grey-light)", flexShrink: 0 }}>📄</span>
