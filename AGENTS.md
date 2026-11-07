@@ -123,3 +123,25 @@ report must say so.
 - Research reports go in `/root/reports/`, notes in `/root/research_notes/<topic>/`.
 - Things about the code that the next agent would need go in `docs/AGENT_LEARNED.md`.
 - Plans go in `plans/`.
+
+## Running more than one RESEARCH agent
+- **Names are fixed:** `RESEARCH`, then `RESEARCH-2`, `RESEARCH-3`, and so on. The
+  user names the session with `/rename` once and never renames it, because a
+  renamed session doesn't receive messages for a while. There are at most 3
+  RESEARCH agents unless the user says otherwise.
+- **Joining:** a new agent reads this file, then sends MAESTRO `REGISTER <name>`.
+  It waits for a task and does nothing before it gets one.
+- **One worktree for each agent:** `RESEARCH` uses `/opt/rightmind-research` and
+  `RESEARCH-N` uses `/opt/rightmind-research-N`. Each task gets a branch
+  `research/<name>/<task>` cut from the current `master`.
+- **Task board:** `/root/agents/BOARD.md` lists every task's owner, status
+  (`todo`, `doing`, `handed-off`, `done`, `blocked`), and the files or areas it
+  touches. MAESTRO owns it. Agents read it but don't edit it.
+- **No overlap:** MAESTRO never gives two agents tasks that touch the same files.
+  If you find you need a file another task owns, stop and tell MAESTRO.
+- **Release queue:** RELEASE takes one handoff at a time, in the order MAESTRO
+  forwards them. If the work no longer applies cleanly to `master`, RELEASE sends
+  it back as `REJECTED conflict`. The owner moves its staged work onto the new
+  `master` and hands it off again.
+- **Leaving:** when an agent's tasks are done and released, it sends MAESTRO
+  `IDLE <name>`. MAESTRO removes the worktree once its branch is merged.
