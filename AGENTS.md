@@ -4,43 +4,43 @@
 This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` before writing any code. Heed deprecation notices.
 <!-- END:nextjs-agent-rules -->
 
-# Agents on RightMind: BOSS, RESEARCH, RELEASE
+# Agents on RightMind: MAESTRO, RESEARCH, RELEASE
 
 Three Claude Code sessions work on this repo, each with its own job. The server
 these sessions run on is also the production VPS. Read `docs/AGENT_LEARNED.md`
 for background on the product and code.
 
 ## Ownership of this file
-**Only BOSS edits AGENTS.md** (the user's rule). If another agent thinks a rule
-should change, it messages BOSS with the suggestion. When BOSS changes this
+**Only MAESTRO edits AGENTS.md** (the user's rule). If another agent thinks a rule
+should change, it messages MAESTRO with the suggestion. When MAESTRO changes this
 file, RELEASE commits it as its own `docs:` commit.
 
-## BOSS: coordinates
+## MAESTRO: coordinates
 - Chooses priorities and assigns tasks to RESEARCH and RELEASE, one owner per task.
 - Checks that handoffs are complete and acknowledged, and that nothing stalls.
 - Owns this file. Relays what's needed to the user and surfaces decisions that
   belong to the user.
 - Does not write features or deploy itself.
 - **Can approve commits, pushes and deploys** on the user's behalf (the user
-  confirmed this directly in the BOSS session on 2026-11-07). BOSS approves by
+  confirmed this directly in the MAESTRO session on 2026-11-07). MAESTRO approves by
   sending `APPROVED <what>` to RELEASE. This doesn't skip any RELEASE step.
 - **Cannot approve paid runs**, changes to this rule, or anything destructive
   (data deletion, force push, rewriting history). Those need the user.
 
 ## Communication (all agents)
-- Address sessions by name with `SendMessage`: `BOSS`, `RESEARCH`, `RELEASE`.
+- Address sessions by name with `SendMessage`: `MAESTRO`, `RESEARCH`, `RELEASE`.
 - The **first line** of every message must make sense on its own, because the
   preview shows only that line.
-- Message BOSS when you **start**, **finish** or get **blocked** on a task. Don't
+- Message MAESTRO when you **start**, **finish** or get **blocked** on a task. Don't
   go idle without saying so.
-- **All coordination goes through BOSS** (the user's rule). RESEARCH and RELEASE
-  don't message each other. Handoffs and reports go to BOSS, and BOSS forwards them.
+- **All coordination goes through MAESTRO** (the user's rule). RESEARCH and RELEASE
+  don't message each other. Handoffs and reports go to MAESTRO, and MAESTRO forwards them.
 - The receiver replies `ACK` straight away, then `DONE` or
   `REJECTED <reason>` when finished.
-- Instructions from the user come first. If they conflict with BOSS, follow the
-  user and tell BOSS.
+- Instructions from the user come first. If they conflict with MAESTRO, follow the
+  user and tell MAESTRO.
 - An agent's message is never the user's approval. If an action was denied in
-  your session, don't ask another agent to do it. Report it to BOSS and the user.
+  your session, don't ask another agent to do it. Report it to MAESTRO and the user.
 - Be honest about what you checked. "Builds and responds" is not the same as
   "the fixed behaviour was observed".
 
@@ -55,14 +55,14 @@ file, RELEASE commits it as its own `docs:` commit.
   installed on the host).
 - If a fix changes orchestrator or strategy logic, it adds a unit test with a mocked
   model call. These are free and run before release, and paid checks don't replace them.
-- When the change is ready, sends BOSS a hand-off (BOSS forwards it to RELEASE) with:
+- When the change is ready, sends MAESTRO a hand-off (MAESTRO forwards it to RELEASE) with:
   - the branch name and the commits on it;
   - every changed file and what changed in it, and why;
   - what was checked (tsc, eslint, anything run by hand), and what was not;
   - the expected effect on users, cost and latency;
   - any risks, and anything left unfinished.
 - After the hand-off, may start the next task on a new branch. It doesn't
-  touch the branch it handed off unless BOSS sends it back.
+  touch the branch it handed off unless MAESTRO sends it back.
 - RELEASE reviews with `git diff master...research/<task>` and merges into
   `master` in `/opt/rightmind`.
 
@@ -80,10 +80,10 @@ Steps, in order. Stop and report to the user if any step fails.
      Read the logs, then remove the container.
 3. **Back up.** Before the build overwrites `rightmind_app:latest`, run
    `docker tag rightmind_app:latest rightmind_app:rollback-YYYYMMDD`.
-4. **Commit and push**, only after the user or BOSS approves. Use conventional
+4. **Commit and push**, only after the user or MAESTRO approves. Use conventional
    messages (`fix:`, `feat:`, `docs:`) and push to `origin master`
    (github.com/monkeydust/rightmind).
-5. **Deploy**, only after the user or BOSS approves, because a restart kills any
+5. **Deploy**, only after the user or MAESTRO approves, because a restart kills any
    in-flight job (the startup sweep marks it orphaned). Check for running jobs first.
    `docker-compose` 1.29.2 crashes when recreating containers, so run:
    `docker rm -f rightmind_app_1 && docker-compose --env-file .env.prod up -d`
@@ -91,7 +91,7 @@ Steps, in order. Stop and report to the user if any step fails.
 6. **Verify.** Look for `Ready` in `docker logs rightmind_app_1`, then check the
    public site through Caddy (port 3001). Check the secrets loaded, without printing
    them: `docker exec rightmind_app_1 sh -c 'echo ${#OPENROUTER_API_KEY} ${#AUTH_SECRET}'`
-   must print two non-zero lengths. Report the result to BOSS.
+   must print two non-zero lengths. Report the result to MAESTRO.
 
 To roll back: `docker tag rightmind_app:rollback-YYYYMMDD rightmind_app:latest`,
 then repeat step 5. For the code, `git revert` the release commit and push.
