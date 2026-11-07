@@ -38,12 +38,12 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
       progressObj = { steps: [] };
     }
 
-    const responsePayload: any = {
+    const responsePayload: Record<string, unknown> = {
       job_id: job.id,
       status: job.status,
       progress: {
         current_phase: progressObj.currentPhase,
-        steps: progressObj.steps?.map((s: any) => ({
+        steps: progressObj.steps?.map((s: { agentRole?: string; status?: string }) => ({
           agent_role: s.agentRole,
           status: s.status,
         })) || []

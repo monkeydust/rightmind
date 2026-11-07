@@ -244,7 +244,7 @@ function ChildStrategyReports({ childJobIds }: { childJobIds: string[] }) {
           .then((data) => {
             let models: string[] = [];
             if (data.progress?.steps) {
-              const uniqueModels = new Set(data.progress.steps.map((s: any) => s.agentModel).filter(Boolean));
+              const uniqueModels = new Set(data.progress.steps.map((s: { agentModel?: string }) => s.agentModel).filter(Boolean));
               models = Array.from(uniqueModels) as string[];
             }
             return { id, strategyId: data.strategyId, status: data.status, report: data.report, models } as ChildJobReport;
@@ -315,15 +315,6 @@ function ChildStrategyReports({ childJobIds }: { childJobIds: string[] }) {
 }
 
 // ─── Copy / Export Action Bar ─────────────────────────────────────────────
-
-interface TranscriptEntry {
-  agentRole: string;
-  agentModel: string;
-  phase: string | null;
-  round: number;
-  response: string;
-  reasoning: string | null;
-}
 
 const STRATEGY_DESCRIPTIONS: Record<string, string> = {
   "consensus-board": "5 specialist agents (Risk Analyst, Growth Strategist, Operations Manager, Technical Feasibility Assessor, Second-Order Effects Analyst) analysed the challenge independently and in parallel. A Chief Executive Synthesiser then reviewed all five analyses and produced the final briefing below.",
@@ -568,7 +559,7 @@ export default function JobDetailPage() {
   const [rerunning, setRerunning] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [emailNotify, setEmailNotify] = useState(false);
-  const [elapsedNow, setElapsedNow] = useState(Date.now());
+  const [elapsedNow, setElapsedNow] = useState(() => Date.now());
   const [expandedDimensions, setExpandedDimensions] = useState<Set<number>>(new Set());
 
   // Flow visualizer state

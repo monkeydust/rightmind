@@ -142,7 +142,7 @@ The output includes an **alignment matrix** showing each strategy's verdict, a b
 - The decision is **high-stakes and hard to reverse** — you're committing significant capital, quitting a job, signing a lease, or making a bet you can't easily unwind
 - You've already formed an opinion and want to **stress-test your conviction** across multiple analytical lenses before acting
 - The problem is **genuinely ambiguous** — reasonable people disagree, and you want to see if the disagreement is about values or about facts
-- You want the **highest possible confidence** — when four independent methods reach the same conclusion via different paths, that's a strong signal
+- You want the **highest possible confidence** — when four different methods reach the same conclusion via different paths, that's a stronger signal than any one alone
 
 ## When Not To Use It
 - You need a **quick directional take** — a single strategy gives you 80% of the insight in 20% of the time
@@ -150,6 +150,6 @@ The output includes an **alignment matrix** showing each strategy's verdict, a b
 - You already have **strong domain expertise** — All Angles adds most value when you're outside your comfort zone
 
 ## Why It Works
-Each strategy uses a structurally different reasoning topology: parallel breadth, hierarchical depth, adversarial attack, and negotiated consensus. Research on reasoning topologies shows that no single approach dominates across all task types. By running all four, you get the strengths of each while their independent blind spots cancel out.
+Each strategy uses a structurally different reasoning topology: parallel breadth, hierarchical depth, adversarial attack, and negotiated consensus. Research on reasoning topologies shows that no single approach dominates across all task types. By running all four, you get the strengths of each while their different blind spots partly offset each other.
 
-When these structurally independent approaches converge on the same answer, your confidence should be very high. It's the same principle behind ensemble methods in machine learning, where independent models voting together dramatically outperform any single model. When they diverge, the *points of disagreement* are often the most valuable output, because they reveal where the real uncertainty lies and what additional information would actually change the answer.
+When these structurally different approaches converge on the same answer, your confidence should be higher, though agreement can still reflect shared inputs and models: all four see the same challenge, and several use the same model. It's the same principle behind ensemble methods in machine learning, where combining models helps most when their errors are not correlated. When they diverge, the *points of disagreement* are often the most valuable output, because they reveal where the real uncertainty lies and what additional information would actually change the answer.

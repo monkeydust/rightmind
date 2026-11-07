@@ -59,10 +59,6 @@ async function updateProgress(
   });
 }
 
-function sleep(ms: number) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
 function getOrchestrator(workflow: string) {
   switch (workflow) {
     case "parallel_aggregate": return orchestrateParallelAggregate;

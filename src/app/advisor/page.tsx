@@ -3,7 +3,6 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
-import { StrategyDiagram } from "@/components/StrategyDiagram";
 import { parseRefined, finaliseRefined } from "@/lib/refine-markup";
 
 interface AgentSummary {
@@ -27,13 +26,6 @@ interface StrategySummary {
   judge?: { role: string; color: string; systemPrompt?: string };
   arxivPapers: { title: string; url: string; insight: string }[];
 }
-
-const WORKFLOW_LABELS: Record<string, string> = {
-  parallel_aggregate: "Parallel → Aggregate",
-  sequential_debate: "Sequential Debate",
-  multi_round_consensus: "Multi-Round Consensus",
-  manager_worker: "Manager → Workers → Review",
-};
 
 /* ─── Fable placeholders (random on each load) ────────────── */
 const FABLE_PLACEHOLDERS = [
@@ -611,6 +603,7 @@ function ChallengeSection({
 export default function AdvisorPage() {
   const [fablePlaceholder, setFablePlaceholder] = useState(FABLE_PLACEHOLDERS[0]);
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- random pick must run after mount to avoid an SSR hydration mismatch; see BOARD: hydration-effects
     setFablePlaceholder(FABLE_PLACEHOLDERS[Math.floor(Math.random() * FABLE_PLACEHOLDERS.length)]);
   }, []);
 
@@ -640,6 +633,7 @@ export default function AdvisorPage() {
     restoredRef.current = true;
     try {
       const saved = sessionStorage.getItem("rightmind_challenge");
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- sessionStorage exists only on the client, so restore after mount; see BOARD: hydration-effects
       if (saved) setChallenge(saved);
     } catch { /* ignore */ }
   }, []);

@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-require-imports -- plain CommonJS script run with `node`; package.json has no "type": "module" */
 /**
  * Backup the SQLite database.
  * 

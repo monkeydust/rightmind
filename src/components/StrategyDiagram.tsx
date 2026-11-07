@@ -353,7 +353,6 @@ function MultiRoundConsensus({
   const h = isCompact ? 64 : 100;
   const dotR = isCompact ? 4 : 6;
   const showLabels = !isCompact;
-  const showAgentLabels = false;
   const midY = isCompact ? h / 2 : h / 2;
 
   // 3 rounds + judge

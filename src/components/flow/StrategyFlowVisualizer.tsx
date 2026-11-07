@@ -176,7 +176,7 @@ export function StrategyFlowVisualizer(props: Props) {
           fontStyle: "italic",
         }}
       >
-        Couldn't load the strategy diagram.
+        Couldn&apos;t load the strategy diagram.
       </div>
     );
   }
