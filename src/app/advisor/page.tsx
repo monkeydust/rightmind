@@ -603,7 +603,10 @@ function ChallengeSection({
 export default function AdvisorPage() {
   const [fablePlaceholder, setFablePlaceholder] = useState(FABLE_PLACEHOLDERS[0]);
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- random pick must run after mount to avoid an SSR hydration mismatch; see BOARD: hydration-effects
+    // Deliberate: the server and the first client render must both show FABLE_PLACEHOLDERS[0],
+    // so the random pick happens only after mount. Picking during render would differ
+    // between server and client and cause a hydration mismatch.
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- intentional post-mount update (see above)
     setFablePlaceholder(FABLE_PLACEHOLDERS[Math.floor(Math.random() * FABLE_PLACEHOLDERS.length)]);
   }, []);
 
@@ -633,7 +636,10 @@ export default function AdvisorPage() {
     restoredRef.current = true;
     try {
       const saved = sessionStorage.getItem("rightmind_challenge");
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- sessionStorage exists only on the client, so restore after mount; see BOARD: hydration-effects
+      // Deliberate: this syncs React state from an external, client-only store
+      // (sessionStorage) after mount. Reading it during render would make the first
+      // client render differ from the server's empty textarea and break hydration.
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- intentional post-mount sync (see above)
       if (saved) setChallenge(saved);
     } catch { /* ignore */ }
   }, []);
