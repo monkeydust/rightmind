@@ -814,23 +814,30 @@ export default function JobDetailPage() {
       .catch(() => {});
   }, []);
 
-  // Fetch follow-ups when job is done (handles page reload with completed job)
+  // Fetch follow-ups when job is done (handles page reload with completed job).
+  // Runs once per transition into "DONE without follow-ups": after the fetch,
+  // followUps is an array (truthy), so needsFollowUps turns false and stays false.
+  const needsFollowUps = job.status === "DONE" && !job.followUps;
   useEffect(() => {
-    if (job.status === "DONE" && !job.followUps) {
-      fetch(`/api/advisor/jobs/${jobId}`)
-        .then((r) => r.json())
-        .then((data) => {
-          setJob((prev) => ({
-            ...prev,
-            followUps: data.followUps || [],
-            totalCostUsd: data.totalCostUsd,
-            totalTokens: data.totalTokens,
-            modelTier: data.modelTier,
-          }));
-        })
-        .catch(() => {});
-    }
-  }, [job.status, jobId]);
+    if (!needsFollowUps) return;
+    let cancelled = false;
+    fetch(`/api/advisor/jobs/${jobId}`)
+      .then((r) => r.json())
+      .then((data) => {
+        if (cancelled) return;
+        setJob((prev) => ({
+          ...prev,
+          followUps: data.followUps || [],
+          totalCostUsd: data.totalCostUsd,
+          totalTokens: data.totalTokens,
+          modelTier: data.modelTier,
+        }));
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [needsFollowUps, jobId]);
 
   // Tick the elapsed timer every second while job is running
   useEffect(() => {
