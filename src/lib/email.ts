@@ -6,6 +6,7 @@
  */
 
 import { Resend } from "resend";
+import { parseAddress, type InboundEmail, type OutboundReply } from "@/lib/assistant/email-channel";
 
 const resend = process.env.AUTH_RESEND_KEY
   ? new Resend(process.env.AUTH_RESEND_KEY)
@@ -416,4 +417,74 @@ function escapeHtml(str: string): string {
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;");
+}
+
+// ─── Assistant email channel (inbound mail + threaded replies) ───────────────
+
+/** Receiving needs the API key (to fetch and reply) and the webhook signing secret. */
+export function assistantEmailConfigured(): boolean {
+  return !!resend && !!process.env.RESEND_WEBHOOK_SECRET;
+}
+
+/** Addresses RightMind sends from. Mail arriving from them is never answered. */
+export function assistantOwnAddresses(): string[] {
+  return [FROM_ADDRESS, process.env.ASSISTANT_EMAIL_FROM, process.env.ASSISTANT_EMAIL_REPLY_TO]
+    .map((value) => (value ? parseAddress(value) : null))
+    .filter((address): address is string => address !== null);
+}
+
+/** Returns the signed event, or throws if the signature is missing, wrong or stale. */
+export function verifyInboundWebhook(payload: string, headers: Headers) {
+  const webhookSecret = process.env.RESEND_WEBHOOK_SECRET;
+  if (!resend || !webhookSecret) throw new Error("Assistant email channel is not configured");
+  return resend.webhooks.verify({
+    payload,
+    headers: {
+      id: headers.get("svix-id") ?? "",
+      timestamp: headers.get("svix-timestamp") ?? "",
+      signature: headers.get("svix-signature") ?? "",
+    },
+    webhookSecret,
+  });
+}
+
+export async function fetchReceivedEmail(id: string): Promise<InboundEmail> {
+  if (!resend) throw new Error("Assistant email channel is not configured");
+  const { data, error } = await resend.emails.receiving.get(id);
+  if (error || !data) {
+    throw new Error(`Could not fetch received email ${id}: ${error?.message ?? "no data"}`);
+  }
+  return {
+    id: data.id,
+    from: data.from,
+    subject: data.subject ?? "",
+    text: data.text,
+    html: data.html,
+    headers: data.headers,
+    messageId: data.message_id,
+  };
+}
+
+export async function sendAssistantReply(reply: OutboundReply): Promise<void> {
+  if (!resend) {
+    console.log("[Email] No Resend key: assistant reply not sent");
+    return;
+  }
+  const replyTo = process.env.ASSISTANT_EMAIL_REPLY_TO;
+  const { error } = await resend.emails.send(
+    {
+      from: process.env.ASSISTANT_EMAIL_FROM || FROM_ADDRESS,
+      to: reply.to,
+      ...(replyTo ? { replyTo } : {}),
+      subject: reply.subject,
+      text: reply.text,
+      headers: {
+        "In-Reply-To": reply.inReplyTo,
+        References: reply.references.join(" "),
+        "Auto-Submitted": "auto-replied",
+      },
+    },
+    { idempotencyKey: reply.idempotencyKey }
+  );
+  if (error) throw new Error(`Could not send assistant reply: ${error.message}`);
 }

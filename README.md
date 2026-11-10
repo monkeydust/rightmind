@@ -141,6 +141,11 @@ AUTH_URL="http://localhost:3000"
 
 # (Optional) Resend - for production email delivery
 # AUTH_RESEND_KEY="re_..."
+
+# (Optional) Email surface of the assistant - needs AUTH_RESEND_KEY and Resend inbound
+# RESEND_WEBHOOK_SECRET="whsec_..."                          # signing secret of the email.received webhook
+# ASSISTANT_EMAIL_FROM="RightMind <assistant@your-domain>"   # From for replies; domain must be verified in Resend
+# ASSISTANT_EMAIL_REPLY_TO="assistant@your-id.resend.app"    # only when replies to From would not reach the assistant
 ```
 
 ### 3. Database setup
