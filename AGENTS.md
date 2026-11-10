@@ -144,6 +144,16 @@ PY
 - `npm run db:backup` is **dev only**. It copies `prisma/dev.db`, not production.
 - There's no retention yet. Each backup is about 18 MB in `/root/backups/rightmind/`.
 
+## Schema-changing releases
+`start.sh` runs `prisma db push` on every start, so a schema change applies the moment
+you deploy, and a push that would lose data blocks startup, which means an outage. So:
+- Only additive schema changes are allowed without the user's OK.
+- Before deploying, smoke-test against a **copy** of the latest prod backup, put in a
+  throwaway file and deleted afterwards. Bind to 127.0.0.1 only. Use dummy AUTH_SECRET
+  and OPENROUTER keys and **no** RESEND key. Take the backup with nothing in flight, so
+  the orphan sweep fires no webhooks.
+- Any code path that sends email must do nothing when its key is blank.
+
 ## Behaviour checks (paid)
 The smoke test in RELEASE step 2 proves the app boots. It does **not** prove that a
 fix to a strategy works. When a change touches an orchestrator or a strategy,
