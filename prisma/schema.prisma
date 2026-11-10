@@ -25,6 +25,7 @@ model User {
   sessions      Session[]
   jobs          AdvisorJob[]
   apiKeys       ApiKey[]
+  assistantConversations AssistantConversation[]
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
 }
@@ -136,3 +137,35 @@ model JobFollowUp {
   createdAt  DateTime   @default(now())
 }
 
+
+// ─── Assistant (one conversation log for every surface) ─────
+
+model AssistantConversation {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  channel   String   // Surface the conversation started on: "web" | "email"
+  subject   String?
+  messages  AssistantMessage[]
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId, updatedAt])
+}
+
+model AssistantMessage {
+  id             String    @id @default(cuid())
+  conversationId String
+  conversation   AssistantConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  role           String    // "user" | "assistant"
+  channel        String    // "web" | "email"
+  text           String
+  externalId     String?   @unique // Provider id of an inbound message; stops a redelivered webhook being processed twice
+  emailMessageId String?   // Message-ID header of an inbound email; later replies are matched to it
+  replyToId      String?   @unique // On an assistant message: the user message it answers
+  deliveredAt    DateTime? // When the reply was handed to its surface
+  createdAt      DateTime  @default(now())
+
+  @@index([conversationId, createdAt])
+  @@index([emailMessageId])
+}

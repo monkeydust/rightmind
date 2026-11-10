@@ -15,6 +15,9 @@ services:
       - AUTH_URL=${AUTH_URL}
       - AUTH_TRUST_HOST=true
       - AUTH_RESEND_KEY=${AUTH_RESEND_KEY}
+      - RESEND_WEBHOOK_SECRET=${RESEND_WEBHOOK_SECRET:-}
+      - ASSISTANT_EMAIL_FROM=${ASSISTANT_EMAIL_FROM:-}
+      - ASSISTANT_EMAIL_REPLY_TO=${ASSISTANT_EMAIL_REPLY_TO:-}
     volumes:
       - sqlite_data:/app/data
 
