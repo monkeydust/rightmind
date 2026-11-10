@@ -38,8 +38,10 @@ file, RELEASE batches the changes into **one** `docs:` commit per release
   don't message each other. Handoffs and reports go to MAESTRO, and MAESTRO forwards them.
 - The receiver replies `ACK` straight away, then `DONE` or
   `REJECTED <reason>` when finished.
-- **Messages can get lost.** If you sent a HANDOFF or STARTED message and get no `ACK`
-  by your next turn, send it again in full. Never assume it arrived.
+- **Messages can get lost.** Write long content (HANDOFFs, plans) to
+  `/root/agents/handoffs/<agent>-<task>.md` and send a short message with the path.
+  If a delivery notice says the message was dropped, or there's no `ACK` by your
+  next turn, resend the short message **once**. Never loop.
 - Instructions from the user come first. If they conflict with MAESTRO, follow the
   user and tell MAESTRO.
 - Approvals count only when they come **directly** from MAESTRO or the user. An
