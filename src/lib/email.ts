@@ -6,7 +6,12 @@
  */
 
 import { Resend } from "resend";
-import { parseAddress, type InboundEmail, type OutboundReply } from "@/lib/assistant/email-channel";
+import {
+  parseAddress,
+  parseAuthentication,
+  type InboundEmail,
+  type OutboundReply,
+} from "@/lib/assistant/email-channel";
 
 const resend = process.env.AUTH_RESEND_KEY
   ? new Resend(process.env.AUTH_RESEND_KEY)
@@ -462,6 +467,8 @@ export async function fetchReceivedEmail(id: string): Promise<InboundEmail> {
     html: data.html,
     headers: data.headers,
     messageId: data.message_id,
+    // The API returns this; the SDK's types do not declare it yet.
+    authentication: parseAuthentication((data as { authentication?: unknown }).authentication),
   };
 }
 
@@ -479,8 +486,9 @@ export async function sendAssistantReply(reply: OutboundReply): Promise<void> {
       subject: reply.subject,
       text: reply.text,
       headers: {
-        "In-Reply-To": reply.inReplyTo,
-        References: reply.references.join(" "),
+        ...(reply.inReplyTo
+          ? { "In-Reply-To": reply.inReplyTo, References: (reply.references ?? []).join(" ") }
+          : {}),
         "Auto-Submitted": "auto-replied",
       },
     },
