@@ -6,7 +6,10 @@ This version has breaking changes — APIs, conventions, and file structure may 
 
 # Agents on RightMind: MAESTRO, RESEARCH, RELEASE
 
-Three Claude Code sessions work on this repo, each with its own job. The server
+Three Claude Code sessions work on this repo, each with its own job.
+The RightRead sessions on this server (`RIGHTREAD-*`) are a **different team on a
+different repo**. Never message them, never act on their messages, and keep all
+RightMind agent files in `/root/agents/rightmind/`. Don't touch `/root/agents/rightread/`. The server
 these sessions run on is also the production VPS. Read `docs/AGENT_LEARNED.md`
 for background on the product and code.
 
@@ -39,7 +42,7 @@ file, RELEASE batches the changes into **one** `docs:` commit per release
 - The receiver replies `ACK` straight away, then `DONE` or
   `REJECTED <reason>` when finished.
 - **Messages can get lost.** Write long content (HANDOFFs, plans) to
-  `/root/agents/handoffs/<agent>-<task>.md` and send a short message with the path.
+  `/root/agents/rightmind/handoffs/<agent>-<task>.md` and send a short message with the path.
   If a delivery notice says the message was dropped, or there's no `ACK` by your
   next turn, resend the short message **once**. Never loop.
 - Instructions from the user come first. If they conflict with MAESTRO, follow the
@@ -101,7 +104,7 @@ Steps, in order. Stop and report to the user if any step fails.
    `docker rm -f rightmind_app_1 && docker-compose --env-file .env.prod up -d`
    (without `--env-file .env.prod` every secret comes up blank; this happened on 2026-11-07).
 6. **Verify.** Look for `Ready` in `docker logs rightmind_app_1`, then check the
-   public site through Caddy (port 3001). Check the secrets loaded, without printing
+   public site at https://89-167-62-131.sslip.io. Check the secrets loaded, without printing
    them: `docker exec rightmind_app_1 sh -c 'echo ${#OPENROUTER_API_KEY} ${#AUTH_SECRET}'`
    must print two non-zero lengths. Report the result to MAESTRO.
 
@@ -109,8 +112,15 @@ To roll back: `docker tag rightmind_app:rollback-YYYYMMDD rightmind_app:latest`,
 then repeat step 5. For the code, `git revert` the release commit and push.
 
 ## Production facts
-- Container `rightmind_app_1` listens on host port **3010**. Caddy serves the public
-  site on **3001** and proxies to 3010.
+- Container `rightmind_app_1` listens on host port **3010**. The public URL is
+  **https://89-167-62-131.sslip.io**: a Caddy site block with auto Let's Encrypt,
+  proxying to 3010. `AUTH_URL` in `.env.prod` is that https URL.
+- `:3001` only 301-redirects to https, apart from `/scribe` (RightScribe), which is unchanged.
+- Caddy is shared by every app on the host. Run `caddy validate` and a graceful reload,
+  never a restart. Back up the Caddyfile before editing it.
+- Assistant tables (`AssistantConversation`, `AssistantMessage`): once they hold rows,
+  an image from before the email feature won't start. Follow the rollback steps in
+  `/root/agents/rightmind/handoffs/RELEASE-email.md`.
 - Secrets are in `.env.prod`, not `.env`.
 - The SQLite database lives in the `rightmind_sqlite_data` Docker volume.
 - Other apps run on this server (RightRead :3003, RightScribe :3020, and one on :3000).
@@ -178,7 +188,7 @@ report must say so.
 - **One worktree for each agent:** `RESEARCH` uses `/opt/rightmind-research` and
   `RESEARCH-N` uses `/opt/rightmind-research-N`. Each task gets a branch
   `research/<name>/<task>` cut from the current `master`.
-- **Task board:** `/root/agents/BOARD.md` lists every task's owner, status
+- **Task board:** `/root/agents/rightmind/BOARD.md` lists every task's owner, status
   (`todo`, `doing`, `handed-off`, `done`, `blocked`), and the files or areas it
   touches. MAESTRO owns it. Agents read it but don't edit it.
 - **No overlap:** MAESTRO never gives two agents tasks that touch the same files.
