@@ -776,15 +776,6 @@ export default function JobDetailPage() {
         totalTokens: data.totalTokens,
       }));
       es.close();
-      // Fetch full job data including followUps
-      fetch(`/api/advisor/jobs/${jobId}`)
-        .then((r) => r.json())
-        .then((full) => {
-          if (full.followUps) {
-            setJob((prev) => ({ ...prev, followUps: full.followUps, totalCostUsd: full.totalCostUsd, totalTokens: full.totalTokens, modelTier: full.modelTier }));
-          }
-        })
-        .catch(() => {});
     });
 
     es.addEventListener("failed", (e) => {
@@ -814,7 +805,8 @@ export default function JobDetailPage() {
       .catch(() => {});
   }, []);
 
-  // Fetch follow-ups when job is done (handles page reload with completed job).
+  // The only fetch of the full job (follow-ups, model tier): the stream's "done"
+  // event sets status DONE, which triggers this, live or on reload.
   // Runs once per transition into "DONE without follow-ups": after the fetch,
   // followUps is an array (truthy), so needsFollowUps turns false and stays false.
   const needsFollowUps = job.status === "DONE" && !job.followUps;
@@ -822,9 +814,9 @@ export default function JobDetailPage() {
     if (!needsFollowUps) return;
     let cancelled = false;
     fetch(`/api/advisor/jobs/${jobId}`)
-      .then((r) => r.json())
+      .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
-        if (cancelled) return;
+        if (cancelled || !data) return;
         setJob((prev) => ({
           ...prev,
           followUps: data.followUps || [],
