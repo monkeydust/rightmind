@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import type { createFakeAssistantDb } from "./fakes";
 
 vi.mock("@/lib/db", async () => {
@@ -10,15 +10,21 @@ vi.mock("@/lib/db", async () => {
 import * as db from "@/lib/db";
 import {
   EMAIL_RATE_LIMIT_PER_HOUR,
+  UNVERIFIED_NOTICES_PER_DAY,
   bodyText,
   handleInboundEmail,
   parseAddress,
+  parseAuthentication,
   replySubject,
+  senderVerified,
+  type EmailAuthentication,
   type InboundEmail,
   type OutboundReply,
 } from "../email-channel";
 
 const fake = (db as unknown as { __fake: ReturnType<typeof createFakeAssistantDb> }).__fake;
+
+const PASS: EmailAuthentication = { spf: "pass", dkim: "pass", dmarc: "pass" };
 
 function inbound(overrides: Partial<InboundEmail> = {}): InboundEmail {
   return {
@@ -29,6 +35,7 @@ function inbound(overrides: Partial<InboundEmail> = {}): InboundEmail {
     html: null,
     headers: {},
     messageId: "<m1@mail.example>",
+    authentication: PASS,
     ...overrides,
   };
 }
@@ -97,14 +104,137 @@ describe("handleInboundEmail: who gets an answer", () => {
     expect(sendReply).not.toHaveBeenCalled();
   });
 
-  it("drops mail that failed DMARC", async () => {
+  it("drops mail whose From header also names someone else", async () => {
     const { sendReply, deliver } = setup(
-      inbound({ headers: { "Authentication-Results": "mx.example; spf=fail; dmarc=fail header.from=example.com" } })
+      inbound({ headers: { From: "Jo <jo@example.com>, Eve <eve@elsewhere.com>" } })
     );
 
-    await expect(deliver()).resolves.toEqual({ outcome: "ignored", reason: "dmarc-fail" });
+    await expect(deliver()).resolves.toEqual({ outcome: "ignored", reason: "unknown-sender" });
     expect(sendReply).not.toHaveBeenCalled();
     expect(fake.messages).toHaveLength(0);
+  });
+
+  it("accepts a From header whose display name is the sender's own address", async () => {
+    const { deliver } = setup(
+      inbound({ headers: { From: '"Jo@Example.com" <jo@example.com>' } })
+    );
+
+    await expect(deliver()).resolves.toMatchObject({ outcome: "replied" });
+  });
+});
+
+describe("handleInboundEmail: sender authentication", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("drops mail that failed DMARC, without a notice", async () => {
+    const { sendReply, deliver } = setup(
+      inbound({ authentication: { spf: "fail", dkim: "fail", dmarc: "fail" } })
+    );
+
+    await expect(deliver()).resolves.toEqual({ outcome: "ignored", reason: "auth-fail" });
+    expect(sendReply).not.toHaveBeenCalled();
+    expect(fake.messages).toHaveLength(0);
+  });
+
+  it.each<[string, EmailAuthentication | null]>([
+    ["DMARC is gray", { spf: "gray", dkim: "gray", dmarc: "gray" }],
+    ["only SPF and DKIM passed", { spf: "pass", dkim: "pass", dmarc: "gray" }],
+    ["the check could not run", { spf: "pass", dkim: "pass", dmarc: "processing_failed" }],
+    ["the verdict is unknown", { spf: "pass", dkim: "pass", dmarc: "unknown" }],
+    ["the provider sent no results", null],
+  ])("stores and processes nothing when %s", async (_name, authentication) => {
+    const { sendReply, deliver } = setup(inbound({ authentication }));
+
+    await expect(deliver()).resolves.toEqual({ outcome: "ignored", reason: "unverified" });
+    expect(fake.messages).toHaveLength(0);
+    expect(fake.conversations.size).toBe(0);
+    expect(sendReply).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not believe an Authentication-Results header, which the sender can write", async () => {
+    const forged = setup(
+      inbound({
+        headers: { "Authentication-Results": "mx.example; dkim=pass; dmarc=pass header.from=example.com" },
+        authentication: { spf: "gray", dkim: "gray", dmarc: "gray" },
+      })
+    );
+    await expect(forged.deliver()).resolves.toEqual({ outcome: "ignored", reason: "unverified" });
+
+    const genuine = setup(
+      inbound({ headers: { "Authentication-Results": "mx.example; dmarc=fail" } })
+    );
+    await expect(genuine.deliver()).resolves.toMatchObject({ outcome: "replied" });
+  });
+
+  it("sends a fixed notice to the registered address, with nothing from the email in it", async () => {
+    const { sendReply, deliver } = setup(
+      inbound({
+        subject: "URGENT: call 0800 000 000",
+        text: "Open https://evil.example/login now",
+        headers: { References: "<m0@mail.example>" },
+        authentication: null,
+      })
+    );
+
+    await deliver();
+
+    const notice = sendReply.mock.calls[0][0];
+    expect(notice.to).toBe("jo@example.com");
+    expect(notice.subject).toBe("RightMind could not verify your email");
+    expect(notice.inReplyTo).toBeUndefined();
+    expect(notice.references).toBeUndefined();
+    expect(notice.idempotencyKey).toBe("assistant-notice-em_1");
+    const everything = JSON.stringify(notice);
+    for (const leaked of ["URGENT", "0800", "evil.example", "mail.example", "http", "www."]) {
+      expect(everything).not.toContain(leaked);
+    }
+  });
+
+  it(`sends at most ${UNVERIFIED_NOTICES_PER_DAY} notices a day to each user`, async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    fake.addUser("sam@example.com");
+    const unverified = (n: number, from = "jo@example.com") =>
+      setup(inbound({ id: `em_${from}_${n}`, from, authentication: null }));
+
+    let notices = 0;
+    for (let n = 1; n <= UNVERIFIED_NOTICES_PER_DAY + 2; n++) {
+      const { sendReply, deliver } = unverified(n);
+      await expect(deliver()).resolves.toEqual({ outcome: "ignored", reason: "unverified" });
+      notices += sendReply.mock.calls.length;
+    }
+    expect(notices).toBe(UNVERIFIED_NOTICES_PER_DAY);
+
+    const other = unverified(1, "sam@example.com");
+    await other.deliver();
+    expect(other.sendReply).toHaveBeenCalledTimes(1);
+
+    vi.setSystemTime(Date.now() + 25 * 60 * 60 * 1000);
+    const nextDay = unverified(99);
+    await nextDay.deliver();
+    expect(nextDay.sendReply).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not use up the allowance when a notice could not be sent", async () => {
+    const failing = setup(inbound({ authentication: null }));
+    failing.sendReply.mockRejectedValue(new Error("Resend is down"));
+    for (let n = 0; n < UNVERIFIED_NOTICES_PER_DAY + 1; n++) {
+      await expect(failing.deliver()).rejects.toThrow("Resend is down");
+    }
+
+    const working = setup(inbound({ authentication: null }));
+    await working.deliver();
+    expect(working.sendReply).toHaveBeenCalledTimes(1);
+  });
+
+  it("never sends a notice in answer to automated mail", async () => {
+    const { sendReply, deliver } = setup(
+      inbound({ headers: { "Auto-Submitted": "auto-replied" }, authentication: null })
+    );
+
+    await expect(deliver()).resolves.toEqual({ outcome: "ignored", reason: "automated" });
+    expect(sendReply).not.toHaveBeenCalled();
   });
 });
 
@@ -193,6 +323,24 @@ describe("handleInboundEmail: redelivery", () => {
     expect(sendReply.mock.calls[0][0].idempotencyKey).toBe(sendReply.mock.calls[1][0].idempotencyKey);
     expect(fake.messages.filter((m) => m.role === "assistant")).toHaveLength(1);
   });
+
+  it("answers once when a genuine email is sent again by someone holding a copy", async () => {
+    await setup().deliver();
+    const replayed = setup(inbound({ id: "em_replayed" }));
+
+    await expect(replayed.deliver()).resolves.toEqual({ outcome: "duplicate" });
+
+    expect(replayed.sendReply).not.toHaveBeenCalled();
+    expect(fake.messages).toHaveLength(2);
+  });
+
+  it("treats the same Message-ID from two different users as two emails", async () => {
+    fake.addUser("sam@example.com");
+    await setup().deliver();
+    const other = setup(inbound({ id: "em_sam", from: "sam@example.com" }));
+
+    await expect(other.deliver()).resolves.toMatchObject({ outcome: "replied" });
+  });
 });
 
 describe("email helpers", () => {
@@ -201,6 +349,29 @@ describe("email helpers", () => {
     expect(parseAddress("jo@example.com")).toBe("jo@example.com");
     expect(parseAddress("not an address")).toBeNull();
     expect(parseAddress("<>")).toBeNull();
+  });
+
+  it("reads the provider's verdicts and trusts nothing it does not recognise", () => {
+    expect(parseAuthentication({ spf: "pass", dkim: "gray", dmarc: "fail" })).toEqual({
+      spf: "pass",
+      dkim: "gray",
+      dmarc: "fail",
+    });
+    expect(parseAuthentication({ spf: "PASS", dmarc: true })).toEqual({
+      spf: "unknown",
+      dkim: "unknown",
+      dmarc: "unknown",
+    });
+    expect(parseAuthentication(null)).toBeNull();
+    expect(parseAuthentication(undefined)).toBeNull();
+    expect(parseAuthentication("pass")).toBeNull();
+  });
+
+  it("counts a sender as verified only on a DMARC pass", () => {
+    expect(senderVerified(PASS)).toBe(true);
+    expect(senderVerified({ spf: "fail", dkim: "gray", dmarc: "pass" })).toBe(true);
+    expect(senderVerified({ spf: "pass", dkim: "pass", dmarc: "gray" })).toBe(false);
+    expect(senderVerified(null)).toBe(false);
   });
 
   it("prefixes the subject once", () => {

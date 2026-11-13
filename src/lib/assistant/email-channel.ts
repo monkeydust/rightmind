@@ -4,13 +4,25 @@
  *
  * Inbound mail is a public attack surface. Nothing is fetched, stored or sent
  * for a sender who is not a registered user, and nothing is ever sent to
- * anyone but the sender.
+ * anyone but the sender. An email is stored and processed only when the
+ * receiving server confirmed (DMARC pass) that it came from the sender's domain.
  */
 
 import { prisma } from "@/lib/db";
 import { markDelivered, receiveMessage } from "./receive";
 
 export const EMAIL_RATE_LIMIT_PER_HOUR = 20;
+export const UNVERIFIED_NOTICES_PER_DAY = 3;
+
+const VERDICTS = ["pass", "fail", "gray", "processing_failed", "unknown"] as const;
+export type AuthVerdict = (typeof VERDICTS)[number];
+
+/** SPF, DKIM and DMARC results as computed by the receiving mail server. */
+export interface EmailAuthentication {
+  spf: AuthVerdict;
+  dkim: AuthVerdict;
+  dmarc: AuthVerdict;
+}
 
 export interface InboundEmail {
   id: string;
@@ -20,14 +32,17 @@ export interface InboundEmail {
   html: string | null;
   headers: Record<string, string> | null;
   messageId: string;
+  /** Null when the provider reported no results. */
+  authentication: EmailAuthentication | null;
 }
 
 export interface OutboundReply {
   to: string;
   subject: string;
   text: string;
-  inReplyTo: string;
-  references: string[];
+  /** Message-ID being answered. Absent on a notice, which is not threaded. */
+  inReplyTo?: string;
+  references?: string[];
   idempotencyKey: string;
 }
 
@@ -42,7 +57,8 @@ export type IgnoreReason =
   | "unknown-sender"
   | "own-address"
   | "automated"
-  | "dmarc-fail"
+  | "auth-fail"
+  | "unverified"
   | "rate-limited";
 
 export type InboundResult =
@@ -74,9 +90,27 @@ export function isAutomated(headers: Record<string, string> | null): boolean {
   );
 }
 
-export function dmarcFailed(headers: Record<string, string> | null): boolean {
-  const results = header(headers, "authentication-results");
-  return results !== undefined && /\bdmarc=fail\b/i.test(results);
+/** Reads the provider's `authentication` object. Anything unrecognised becomes "unknown". */
+export function parseAuthentication(value: unknown): EmailAuthentication | null {
+  if (typeof value !== "object" || value === null) return null;
+  const verdict = (v: unknown): AuthVerdict => VERDICTS.find((known) => known === v) ?? "unknown";
+  const { spf, dkim, dmarc } = value as Record<string, unknown>;
+  return { spf: verdict(spf), dkim: verdict(dkim), dmarc: verdict(dmarc) };
+}
+
+/**
+ * Only DMARC ties a result to the From address: SPF checks the envelope sender
+ * and DKIM whichever domain signed. The Authentication-Results header is never
+ * read, because the sender can write one.
+ */
+export function senderVerified(authentication: EmailAuthentication | null): boolean {
+  return authentication?.dmarc === "pass";
+}
+
+/** A From header may list several mailboxes; the verdict then covers an unknown one of them. */
+function namesAnotherAddress(fromHeader: string | undefined, sender: string): boolean {
+  const addresses = fromHeader?.toLowerCase().match(/[^\s@<>"',;:()]+@[^\s@<>"',;:()]+/g) ?? [];
+  return addresses.some((address) => address !== sender);
 }
 
 function messageIds(value: string | undefined): string[] {
@@ -125,6 +159,48 @@ async function emailsInLastHour(userId: string): Promise<number> {
   });
 }
 
+/** A genuine signed email can be re-sent by anyone holding a copy, and still passes DKIM. */
+async function alreadyReceived(userId: string, messageId: string): Promise<boolean> {
+  if (messageId === "<>") return false;
+  const earlier = await prisma.assistantMessage.findFirst({
+    where: { emailMessageId: messageId, conversation: { userId } },
+    select: { id: true },
+  });
+  return earlier !== null;
+}
+
+// Held in memory: a restart forgets it, which at worst allows a few extra notices.
+const noticesSent = new Map<string, number[]>();
+
+/**
+ * Tells the user their email was ignored. The text is fixed and unthreaded, so
+ * nothing from a forged email is ever passed on to the person it imitates.
+ */
+async function sendUnverifiedNotice(
+  userId: string,
+  to: string,
+  emailId: string,
+  deps: EmailChannelDeps
+): Promise<void> {
+  const dayAgo = Date.now() - 24 * 60 * 60 * 1000;
+  const recent = (noticesSent.get(userId) ?? []).filter((at) => at > dayAgo);
+  noticesSent.set(userId, recent);
+  if (recent.length >= UNVERIFIED_NOTICES_PER_DAY) return;
+
+  await deps.sendReply({
+    to,
+    subject: "RightMind could not verify your email",
+    text:
+      "RightMind received an email that says it is from this address, but could not " +
+      "confirm that it really came from you. The email was ignored. Nothing was " +
+      "stored or acted on.\n\n" +
+      "If you did not send it, you don't need to do anything.\n\n" +
+      `This is an automatic message. RightMind sends at most ${UNVERIFIED_NOTICES_PER_DAY} of these a day.`,
+    idempotencyKey: `assistant-notice-${emailId}`,
+  });
+  recent.push(Date.now());
+}
+
 const ignored = (reason: IgnoreReason): InboundResult => ({ outcome: "ignored", reason });
 
 export async function handleInboundEmail(
@@ -140,19 +216,34 @@ export async function handleInboundEmail(
 
   const email = await deps.fetchEmail(event.emailId);
   if (parseAddress(email.from) !== sender) return ignored("unknown-sender");
+  if (namesAnotherAddress(header(email.headers, "from"), sender)) return ignored("unknown-sender");
   if (isAutomated(email.headers)) return ignored("automated");
-  if (dmarcFailed(email.headers)) return ignored("dmarc-fail");
+
+  const auth = email.authentication;
+  console.log(
+    `[Assistant email] ${email.id}: authentication ` +
+      (auth ? `spf=${auth.spf} dkim=${auth.dkim} dmarc=${auth.dmarc}` : "missing")
+  );
+  if (auth?.dmarc === "fail") return ignored("auth-fail");
+  if (!senderVerified(auth)) {
+    await sendUnverifiedNotice(user.id, sender, email.id, deps);
+    return ignored("unverified");
+  }
+
+  const messageId = normaliseMessageId(email.messageId);
 
   // A redelivery of a message we already hold is not new traffic.
   const held = await prisma.assistantMessage.findUnique({
     where: { externalId: email.id },
     select: { id: true },
   });
-  if (!held && (await emailsInLastHour(user.id)) >= EMAIL_RATE_LIMIT_PER_HOUR) {
-    return ignored("rate-limited");
+  if (!held) {
+    if (await alreadyReceived(user.id, messageId)) return { outcome: "duplicate" };
+    if ((await emailsInLastHour(user.id)) >= EMAIL_RATE_LIMIT_PER_HOUR) {
+      return ignored("rate-limited");
+    }
   }
 
-  const messageId = normaliseMessageId(email.messageId);
   const references = [
     ...messageIds(header(email.headers, "references")),
     ...messageIds(header(email.headers, "in-reply-to")),

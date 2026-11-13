@@ -46,12 +46,13 @@ export function createFakeAssistantDb() {
       async findFirst({
         where,
       }: {
-        where: { emailMessageId: { in: string[] }; conversation: { userId: string } };
+        where: { emailMessageId: string | { in: string[] }; conversation: { userId: string } };
       }) {
+        const wanted =
+          typeof where.emailMessageId === "string" ? [where.emailMessageId] : where.emailMessageId.in;
         const matches = messages.filter(
           (m) =>
-            where.emailMessageId.in.includes(m.emailMessageId as string) &&
-            ownerOf(m) === where.conversation.userId
+            wanted.includes(m.emailMessageId as string) && ownerOf(m) === where.conversation.userId
         );
         return matches[matches.length - 1] ?? null;
       },
@@ -112,11 +113,12 @@ export function createFakeAssistantDb() {
     return user;
   }
 
+  // Ids keep counting across resets, so anything the code under test remembers
+  // per user (the notice limit) cannot carry over from one test to the next.
   function reset() {
     users.length = 0;
     conversations.clear();
     messages.length = 0;
-    nextId = 1;
   }
 
   return { prisma, users, conversations, messages, addUser, reset };

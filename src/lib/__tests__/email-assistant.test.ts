@@ -1,18 +1,18 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
-const send = vi.hoisted(() => {
+const { send, get } = vi.hoisted(() => {
   process.env.AUTH_RESEND_KEY = "re_test";
-  return vi.fn();
+  return { send: vi.fn(), get: vi.fn() };
 });
 
 vi.mock("resend", () => ({
   Resend: class {
-    emails = { send };
+    emails = { send, receiving: { get } };
   },
 }));
 vi.mock("@/lib/db", () => ({ prisma: {} }));
 
-import { assistantOwnAddresses, sendAssistantReply } from "../email";
+import { assistantOwnAddresses, fetchReceivedEmail, sendAssistantReply } from "../email";
 
 const reply = {
   to: "jo@example.com",
@@ -65,5 +65,50 @@ describe("sendAssistantReply", () => {
     send.mockResolvedValue({ data: null, error: { message: "domain not verified" } });
 
     await expect(sendAssistantReply(reply)).rejects.toThrow("domain not verified");
+  });
+
+  it("sends a notice unthreaded, still marked as automatic", async () => {
+    await sendAssistantReply({
+      to: "jo@example.com",
+      subject: "RightMind could not verify your email",
+      text: "The email was ignored.",
+      idempotencyKey: "assistant-notice-em_1",
+    });
+
+    expect(send.mock.calls[0][0].headers).toEqual({ "Auto-Submitted": "auto-replied" });
+  });
+});
+
+describe("fetchReceivedEmail", () => {
+  const received = {
+    id: "em_1",
+    from: "jo@example.com",
+    subject: "Lease renewal",
+    text: "Should I renew the lease?",
+    html: null,
+    headers: { from: "Jo <jo@example.com>" },
+    message_id: "<m1@mail.example>",
+  };
+
+  it("passes on the receiving server's authentication results", async () => {
+    get.mockResolvedValue({
+      data: { ...received, authentication: { spf: "pass", dkim: "gray", dmarc: "pass" } },
+      error: null,
+    });
+
+    await expect(fetchReceivedEmail("em_1")).resolves.toMatchObject({
+      id: "em_1",
+      messageId: "<m1@mail.example>",
+      authentication: { spf: "pass", dkim: "gray", dmarc: "pass" },
+    });
+    expect(get).toHaveBeenCalledWith("em_1");
+  });
+
+  it("reports no authentication when the API leaves it out or sends null", async () => {
+    get.mockResolvedValue({ data: received, error: null });
+    expect((await fetchReceivedEmail("em_1")).authentication).toBeNull();
+
+    get.mockResolvedValue({ data: { ...received, authentication: null }, error: null });
+    expect((await fetchReceivedEmail("em_1")).authentication).toBeNull();
   });
 });
