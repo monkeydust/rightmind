@@ -1,58 +1,48 @@
 import { describe, it, expect } from "vitest";
 import { resolveModel } from "../llm";
-import { getModelForRole, resolveModelForRole, resolveTierModel } from "../model-tier";
-import { getAllStrategies } from "../strategies";
-import type { FileAttachment, ModelTier } from "../types";
+import { resolveModelForRole, resolveTierModel } from "../model-tier";
+import { getStrategyById } from "../strategies";
+import type { FileAttachment } from "../types";
 
 const file: FileAttachment = {
-  fileName: "chart.png",
-  fileData: "data:image/png;base64,AA==",
-  mimeType: "image/png",
+  fileName: "plan.pdf",
+  fileData: "data:application/pdf;base64,AA==",
+  mimeType: "application/pdf",
 };
-const GLM = "z-ai/glm-5.2";
-const OPUS = "anthropic/claude-opus-5.5";
-const READS_IMAGES = "minimax/minimax-m3.1-flash";
+const R1 = "deepseek/deepseek-r1-0528";
 
 describe("file swap for text-only models", () => {
   it("leaves the model alone when no file is attached", () => {
-    expect(resolveModel(GLM, false, "premium")).toBe(GLM);
-    expect(resolveModel(GLM, false, "dragon")).toBe(GLM);
+    expect(resolveModel(R1, false, "premium")).toBe(R1);
+    expect(resolveModel(R1, false, "dragon")).toBe(R1);
   });
 
-  it("swaps the text-only Dragon judge for a model that reads images", () => {
-    expect(resolveModel(GLM, true, "dragon")).toBe(READS_IMAGES);
+  it("swaps the same model differently per tier", () => {
+    expect(resolveModel(R1, true, "premium")).toBe("google/gemini-3.1-pro-preview");
+    expect(resolveModel(R1, true, "dragon")).toBe("minimax/minimax-m3");
   });
 
-  it("swaps nothing on premium", () => {
-    expect(resolveModel(OPUS, true, "premium")).toBe(OPUS);
-    expect(resolveModel(GLM, true, "premium")).toBe(GLM);
+  it("keeps a premium model that already reads files", () => {
+    expect(resolveModel("anthropic/claude-opus-5", true, "premium")).toBe("anthropic/claude-opus-5");
   });
 
   it("passes the job's tier through from a role config", () => {
-    const cfg = { model: OPUS, dragonModel: GLM };
-    expect(resolveTierModel(cfg, "premium", file)).toBe(OPUS);
-    expect(resolveTierModel(cfg, "dragon", file)).toBe(READS_IMAGES);
-    expect(resolveTierModel(cfg, "dragon")).toBe(GLM);
+    const cfg = { model: R1, dragonModel: "tencent/hy3" };
+    expect(resolveTierModel(cfg, "premium", file)).toBe("google/gemini-3.1-pro-preview");
+    expect(resolveTierModel(cfg, "dragon", file)).toBe("minimax/minimax-m3");
+    expect(resolveTierModel(cfg, "dragon")).toBe("tencent/hy3");
   });
 });
 
-describe("file swap on this repo's rosters", () => {
-  const roles = getAllStrategies().flatMap((strategy) =>
-    [...strategy.agents, strategy.judge].map((cfg) => ({ strategy, role: cfg.role }))
-  );
-  const swapped = (tier: ModelTier) =>
-    roles
-      .map(({ strategy, role }) => ({
-        pinned: getModelForRole(strategy, role, tier),
-        used: resolveModelForRole(strategy, role, tier, file),
-      }))
-      .filter(({ pinned, used }) => pinned !== used);
+describe("premium roles that were pinned to the removed deepseek-r1", () => {
+  const cases = [
+    ["consensus-board", "Technical Feasibility Assessor"],
+    ["round-table", "Human Factors Analyst"],
+  ] as const;
 
-  it("keeps every premium role on its own model", () => {
-    expect(swapped("premium")).toEqual([]);
-  });
-
-  it("on Dragon swaps only GLM-5.2, the judge of all five strategies", () => {
-    expect(swapped("dragon")).toEqual(Array(5).fill({ pinned: GLM, used: READS_IMAGES }));
+  it.each(cases)("%s: %s runs on a served model, and on Gemini with a file", (id, role) => {
+    const strategy = getStrategyById(id)!;
+    expect(resolveModelForRole(strategy, role, "premium")).toBe(R1);
+    expect(resolveModelForRole(strategy, role, "premium", file)).toBe("google/gemini-3.1-pro-preview");
   });
 });
