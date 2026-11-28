@@ -51,11 +51,6 @@ function getPrompt(
   throw new Error(`No prompt found for role: ${role}`);
 }
 
-function reasoningOpts(includeReasoning?: boolean) {
-  if (!includeReasoning) return {};
-  return { reasoning: { effort: "medium" as const } };
-}
-
 // ─── Main Orchestrator ──────────────────────────────────────────────────────
 
 export async function orchestrateParallelAggregate({
@@ -109,7 +104,7 @@ export async function orchestrateParallelAggregate({
             { role: "system", content: prompt },
             { role: "user", content: await buildUserContent(challenge, file) },
           ],
-          { temperature: 0.6, ...reasoningOpts(includeReasoning) }
+          { temperature: 0.6, includeReasoning }
         );
 
         // Save
@@ -168,7 +163,7 @@ export async function orchestrateParallelAggregate({
         { role: "system", content: judgePrompt },
         { role: "user", content: await buildUserContent(judgeUserMessage, file) },
       ],
-      { temperature: 0.5, max_tokens: 16384, ...reasoningOpts(includeReasoning) }
+      { temperature: 0.5, max_tokens: 16384, webSearch: false, includeReasoning }
     );
 
     await prisma.agentResponse.create({

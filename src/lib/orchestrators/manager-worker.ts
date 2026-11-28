@@ -61,12 +61,6 @@ function getPrompt(
   throw new Error(`No prompt found for role: ${role}`);
 }
 
-/** Build reasoning options only if the user opted in */
-function reasoningOpts(includeReasoning?: boolean) {
-  if (!includeReasoning) return {};
-  return { reasoning: { effort: "medium" as const } };
-}
-
 // ─── Main Orchestrator ──────────────────────────────────────────────────────
 
 export async function orchestrateManagerWorker({
@@ -116,7 +110,7 @@ export async function orchestrateManagerWorker({
       managerResponse = await callModel(
         managerModel,
         managerMessages,
-        { json: true, temperature: 0.4, max_tokens: 16384, ...reasoningOpts(includeReasoning) }
+        { json: true, max_tokens: 16384, includeReasoning }
       );
 
       try {
@@ -206,7 +200,7 @@ export async function orchestrateManagerWorker({
             { role: "system", content: workerPrompt },
             { role: "user", content: await buildUserContent(taskPromptForWorker, file) },
           ],
-          { temperature: 0.6, ...reasoningOpts(includeReasoning) }
+          { temperature: 0.6, includeReasoning }
         );
 
         // Save worker response
@@ -270,7 +264,7 @@ export async function orchestrateManagerWorker({
         { role: "system", content: judgePrompt },
         { role: "user", content: await buildUserContent(judgeUserMessage, file) },
       ],
-      { temperature: 0.5, max_tokens: 16384, ...reasoningOpts(includeReasoning) }
+      { temperature: 0.5, max_tokens: 16384, webSearch: false, includeReasoning }
     );
 
     // Save the judge response

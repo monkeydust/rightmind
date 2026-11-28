@@ -62,11 +62,6 @@ function getPrompt(
   throw new Error(`No prompt found for role: ${role}`);
 }
 
-function reasoningOpts(includeReasoning?: boolean) {
-  if (!includeReasoning) return {};
-  return { reasoning: { effort: "medium" as const } };
-}
-
 // ─── Main Orchestrator ──────────────────────────────────────────────────────
 
 export async function orchestrateMultiRoundConsensus({
@@ -168,7 +163,7 @@ export async function orchestrateMultiRoundConsensus({
           {
             temperature: 0.5,
             ...(round > 1 ? { json: true } : {}),
-            ...reasoningOpts(includeReasoning),
+            includeReasoning,
           }
         );
 
@@ -295,7 +290,7 @@ export async function orchestrateMultiRoundConsensus({
         { role: "system", content: judgePrompt },
         { role: "user", content: await buildUserContent(judgeUserMsg, file) },
       ],
-      { temperature: 0.5, max_tokens: 16384, ...reasoningOpts(includeReasoning) }
+      { temperature: 0.5, max_tokens: 16384, webSearch: false, includeReasoning }
     );
 
     await prisma.agentResponse.create({

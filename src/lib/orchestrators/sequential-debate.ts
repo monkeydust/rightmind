@@ -61,11 +61,6 @@ function getPrompt(
   throw new Error(`No prompt found for role: ${role}`);
 }
 
-function reasoningOpts(includeReasoning?: boolean) {
-  if (!includeReasoning) return {};
-  return { reasoning: { effort: "medium" as const } };
-}
-
 // ─── Main Orchestrator ──────────────────────────────────────────────────────
 
 export async function orchestrateSequentialDebate({
@@ -136,7 +131,7 @@ export async function orchestrateSequentialDebate({
           { role: "system", content: proposerPrompt },
           { role: "user", content: await buildUserContent(proposerUserMsg, file) },
         ],
-        { temperature: 0.6, ...reasoningOpts(includeReasoning) }
+        { temperature: 0.6, includeReasoning }
       );
 
       proposalText = proposerResponse.content;
@@ -183,7 +178,7 @@ export async function orchestrateSequentialDebate({
           { role: "system", content: criticPrompt },
           { role: "user", content: await buildUserContent(criticUserMsg, file) },
         ],
-        { temperature: 0.6, ...reasoningOpts(includeReasoning) }
+        { temperature: 0.6, includeReasoning }
       );
 
       critiqueText = criticResponse.content;
@@ -230,7 +225,7 @@ export async function orchestrateSequentialDebate({
           { role: "system", content: refinerPrompt },
           { role: "user", content: await buildUserContent(refinerUserMsg, file) },
         ],
-        { temperature: 0.5, ...reasoningOpts(includeReasoning) }
+        { temperature: 0.5, includeReasoning }
       );
 
       refinedText = refinerResponse.content;
@@ -281,7 +276,7 @@ export async function orchestrateSequentialDebate({
         { role: "system", content: judgePrompt },
         { role: "user", content: await buildUserContent(judgeUserMsg, file) },
       ],
-      { temperature: 0.5, max_tokens: 16384, ...reasoningOpts(includeReasoning) }
+      { temperature: 0.5, max_tokens: 16384, webSearch: false, includeReasoning }
     );
 
     await prisma.agentResponse.create({
