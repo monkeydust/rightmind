@@ -64,13 +64,13 @@ Strategies are **data, not code**: Markdown files with YAML frontmatter in `src/
 
 Refreshed 2026-07-30 — see §14 for the rationale and the previous roster.
 
-**Consensus Board** — Risk Analyst `claude-opus-5` · Growth Strategist `gpt-5.6-terra` · Operations Manager `gemini-3.5-flash-lite` · Technical Feasibility Assessor `deepseek-r1` · Second-Order Effects Analyst `grok-4.3` → Judge: Chief Executive Synthesiser `claude-opus-5`
+**Consensus Board** — Risk Analyst `claude-opus-5` · Growth Strategist `gpt-5.6-terra` · Operations Manager `gemini-3.5-flash-lite` · Technical Feasibility Assessor `deepseek-r1-0528` · Second-Order Effects Analyst `grok-4.3` → Judge: Chief Executive Synthesiser `claude-opus-5`
 
 **Deep Dive** — Manager `gpt-5.6-terra` (phase `plan`) · Specialist Worker `gemini-3.5-flash-lite` (phase `execute`) → Judge: Manager — Final Review `gpt-5.6-terra`
 
 **Stress Tester** — Proposer `claude-opus-5` (`draft`) · Devil's Advocate `grok-4.3` (`critique`) · Refiner `claude-opus-5` (`refine`) → Judge: Hardened Solution Synthesiser `gpt-5.6-terra`
 
-**Round Table** — Market Strategist `gpt-5.6-terra` · Financial Analyst `claude-opus-5` · Industry Expert `gemini-3.5-flash-lite` · Human Factors Analyst `deepseek-r1` · Contrarian `grok-4.3` → Judge: Consensus Aggregator `claude-opus-5`
+**Round Table** — Market Strategist `gpt-5.6-terra` · Financial Analyst `claude-opus-5` · Industry Expert `gemini-3.5-flash-lite` · Human Factors Analyst `deepseek-r1-0528` · Contrarian `grok-4.3` → Judge: Consensus Aggregator `claude-opus-5`
 
 **All Angles** — no own agents; Meta-Judge `claude-opus-5`
 
@@ -216,9 +216,12 @@ JSON.stringify({ _type: "all-angles", childJobIds, metaSynthesis: {...} })
 
 **`FILE_MODEL_SWAPS`** — when a file is attached, text-only models are swapped for vision-capable ones:
 ```ts
-{ "deepseek/deepseek-r1": "google/gemini-3.1-pro-preview" }
+{
+  premium: { "deepseek/deepseek-r1-0528": "google/gemini-3.1-pro-preview" },
+  dragon: { "deepseek/deepseek-r1-0528": "minimax/minimax-m3", /* hy3, glm-5.2 likewise */ },
+}
 ```
-Applied via `resolveModel(model, hasFile)`. ⚠️ `AgentResponse.agentModel` records the **unresolved** configured model, not the swapped one.
+Applied via `resolveModel(model, hasFile, tier)`. ⚠️ `AgentResponse.agentModel` records the **unresolved** configured model, not the swapped one.
 
 **`src/lib/file-content.ts` — `buildUserContent(text, file?)`:**
 - no file → plain string
@@ -600,3 +603,13 @@ Historical rows were backfilled (own sums, then + children for All Angles parent
 
 - Totals only land at terminal status — a RUNNING job shows $0 until it finishes or dies. Cosmetic; the SSE UI shows progress, not spend.
 - `JobFollowUp` costs increment the job total but are not included in `recordedSpend` (follow-ups only exist on DONE jobs, so the failure path never sees them).
+
+---
+
+## 17. `deepseek/deepseek-r1` removed from OpenRouter — stopgap (2026-11-28)
+
+`GET /api/v1/models/deepseek/deepseek-r1/endpoints` returned `"endpoints": []` on 2026-11-28, and the ID is gone from `/api/v1/models`. Both premium pins (Consensus Board Technical Feasibility Assessor, Round Table Human Factors Analyst) now use `deepseek/deepseek-r1-0528`, the same lab's later R1.
+
+- **Why it mattered:** agents run under `Promise.all` with no per-agent catch, so one unserved model fails the whole job. With a file attached the role was swapped to Gemini, which hid the problem.
+- **`FILE_MODEL_SWAPS` is now keyed by tier**, because `deepseek-r1-0528` is pinned in both rosters: premium still swaps to `google/gemini-3.1-pro-preview`, Dragon to `minimax/minimax-m3`.
+- **This is a stopgap, not a model choice.** Nothing checks pinned IDs against OpenRouter, so the next removal will fail the same way. §14–15 above describe the roster as it was on 2026-07-30.

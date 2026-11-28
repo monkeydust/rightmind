@@ -94,7 +94,7 @@ agents:
       The confidence score (0.0 to 1.0) reflects how confident you are in your revised position. Draw on historical precedents and industry-specific patterns.
 
   - role: "Human Factors Analyst"
-    model: "deepseek/deepseek-r1"
+    model: "deepseek/deepseek-r1-0528"
     dragonModel: "bytedance-seed/seed-2.0-mini"
     color: "#a855f7"
     systemPrompt: |

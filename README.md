@@ -45,10 +45,10 @@ Models are pinned per role in `src/strategies/*.md` — change them there, no co
 
 | Strategy | Agents | Judge |
 |---|---|---|
-| 🏛️ Consensus Board | Risk `claude-opus-5` · Growth `gpt-5.6-terra` · Ops `gemini-3.5-flash-lite` · Technical `deepseek-r1` · Second-Order Effects `grok-4.3` | `claude-opus-5` |
+| 🏛️ Consensus Board | Risk `claude-opus-5` · Growth `gpt-5.6-terra` · Ops `gemini-3.5-flash-lite` · Technical `deepseek-r1-0528` · Second-Order Effects `grok-4.3` | `claude-opus-5` |
 | 🔬 Deep Dive | Manager `gpt-5.6-terra` · Workers `gemini-3.5-flash-lite` | `gpt-5.6-terra` |
 | ⚔️ Stress Tester | Proposer `claude-opus-5` · Devil's Advocate `grok-4.3` · Refiner `claude-opus-5` | `gpt-5.6-terra` |
-| 🤝 Round Table | Market `gpt-5.6-terra` · Financial `claude-opus-5` · Industry `gemini-3.5-flash-lite` · Human Factors `deepseek-r1` · Contrarian `grok-4.3` | `claude-opus-5` |
+| 🤝 Round Table | Market `gpt-5.6-terra` · Financial `claude-opus-5` · Industry `gemini-3.5-flash-lite` · Human Factors `deepseek-r1-0528` · Contrarian `grok-4.3` | `claude-opus-5` |
 | 🔮 All Angles | *(runs the four above)* | Meta-Judge `claude-opus-5` |
 
 ### 🐉 Dragon mode — the same panel, ~14× cheaper
