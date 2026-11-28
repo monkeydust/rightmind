@@ -75,7 +75,7 @@ agents:
       Format your response as an operational plan with: Resource Requirements, Implementation Timeline, Key Dependencies, Operational Risks, and Recommended Tools/Systems.
 
   - role: "Technical Feasibility Assessor"
-    model: "deepseek/deepseek-r1"
+    model: "deepseek/deepseek-r1-0528"
     dragonModel: "bytedance-seed/seed-2.0-mini"
     color: "#a855f7"
     systemPrompt: |

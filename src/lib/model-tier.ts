@@ -44,7 +44,7 @@ export function resolveModelForRole(
   tier: ModelTier,
   file?: FileAttachment
 ): string {
-  return resolveModel(getModelForRole(strategy, role, tier), !!file);
+  return resolveModel(getModelForRole(strategy, role, tier), !!file, tier);
 }
 
 /** As above, when the caller already holds the agent config. */
@@ -53,5 +53,5 @@ export function resolveTierModel(
   tier: ModelTier,
   file?: FileAttachment
 ): string {
-  return resolveModel(pickTierModel(cfg, tier), !!file);
+  return resolveModel(pickTierModel(cfg, tier), !!file, tier);
 }

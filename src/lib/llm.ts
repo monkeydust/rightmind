@@ -5,7 +5,7 @@
  * All model calls go through this single function.
  */
 
-import type { LLMMessage, LLMResponse } from "./types";
+import type { LLMMessage, LLMResponse, ModelTier } from "./types";
 
 const OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions";
 
@@ -73,20 +73,28 @@ export function parseJSON<T = unknown>(raw: string): T {
 /**
  * When a file is attached, swap text-only models (DeepSeek R1) for
  * a vision-capable alternative so every agent can see the document.
+ * Keyed by tier: deepseek-r1-0528 is pinned in both rosters.
  */
-const FILE_MODEL_SWAPS: Record<string, string> = {
-  // Premium tier
-  "deepseek/deepseek-r1": "google/gemini-3.1-pro-preview",
-  // Dragon tier — stay inside the tier rather than falling back to a
+const FILE_MODEL_SWAPS: Record<ModelTier, Record<string, string>> = {
+  premium: {
+    "deepseek/deepseek-r1-0528": "google/gemini-3.1-pro-preview",
+  },
+  // Dragon stays inside the tier rather than falling back to a
   // premium-priced vision model. minimax-m3 is vision-capable at 1M context.
-  "deepseek/deepseek-r1-0528": "minimax/minimax-m3",
-  "tencent/hy3": "minimax/minimax-m3",
-  "z-ai/glm-5.2": "minimax/minimax-m3",
+  dragon: {
+    "deepseek/deepseek-r1-0528": "minimax/minimax-m3",
+    "tencent/hy3": "minimax/minimax-m3",
+    "z-ai/glm-5.2": "minimax/minimax-m3",
+  },
 };
 
-export function resolveModel(model: string, hasFile: boolean): string {
+export function resolveModel(
+  model: string,
+  hasFile: boolean,
+  tier: ModelTier = "premium"
+): string {
   if (!hasFile) return model;
-  return FILE_MODEL_SWAPS[model] ?? model;
+  return FILE_MODEL_SWAPS[tier][model] ?? model;
 }
 
 export async function callModel(
