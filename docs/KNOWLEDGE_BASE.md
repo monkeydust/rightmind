@@ -612,4 +612,5 @@ Historical rows were backfilled (own sums, then + children for All Angles parent
 
 - **Why it mattered:** agents run under `Promise.all` with no per-agent catch, so one unserved model fails the whole job. With a file attached the role was swapped to Gemini, which hid the problem.
 - **`FILE_MODEL_SWAPS` is now keyed by tier**, because `deepseek-r1-0528` is pinned in both rosters: premium still swaps to `google/gemini-3.1-pro-preview`, Dragon to `minimax/minimax-m3`.
-- **This is a stopgap, not a model choice.** Nothing checks pinned IDs against OpenRouter, so the next removal will fail the same way. §14–15 above describe the roster as it was on 2026-07-30.
+- **This is a stopgap, not a model choice.** §14–15 above describe the roster as it was on 2026-07-30.
+- **`npm run check:models`** (`scripts/check-models.mjs`) now checks every pinned ID against `/api/v1/models/{id}/endpoints`: free, no key, no completion call. It reads the IDs from the strategy frontmatter, `FILE_MODEL_SWAPS` and the `callModel()` constants in the routes. Exit 0 ok, 1 dead ID, 2 warnings only (single provider, or JSON needed and unsupported), 3 could not check. Nothing runs it automatically yet. With no Node on the host: `docker run --rm -v "$PWD":/app:ro -w /app node:20-bookworm node scripts/check-models.mjs`.

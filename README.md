@@ -237,6 +237,7 @@ src/
 | `npm run start` | Start production server |
 | `npm run lint` | Run ESLint |
 | `npm run db:backup` | Backup SQLite database |
+| `npm run check:models` | Check that every pinned model ID is still served on OpenRouter (free, no key) |
 
 ## Tech stack
 
