@@ -7,11 +7,14 @@
  */
 
 import { callModel } from "@/lib/llm";
-import type { LLMMessage } from "@/lib/types";
+import { pickTierModel } from "@/lib/model-tier";
+import type { LLMMessage, ModelTier } from "@/lib/types";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/db";
 
-const FOLLOW_UP_MODEL = "openai/gpt-5.6-terra";
+const FOLLOW_UP_MODEL = "google/gemini-4-hydrogen";
+// A Dragon job's follow-ups stay at Dragon prices.
+const FOLLOW_UP_DRAGON_MODEL = "deepseek/deepseek-v4.1-flash-1017";
 
 const SYSTEM_PROMPT = `You are an expert strategic advisor continuing an analysis. The user received a multi-agent advisory report and wants to explore it further. Build on the existing analysis — don't just repeat it. Be specific, actionable, and maintain the analytical depth of the original report. Format your response in markdown.`;
 
@@ -36,6 +39,7 @@ export async function POST(
         report: true,
         strategyId: true,
         status: true,
+        modelTier: true,
         followUps: {
           orderBy: { turnNumber: "asc" },
           select: {
@@ -110,11 +114,12 @@ export async function POST(
     messages.push({ role: "user", content: userMessage });
 
     // Call the model
-    const res = await callModel(FOLLOW_UP_MODEL, messages, {
-      temperature: 0.5,
-      max_tokens: 16384,
-      apiKey,
-    });
+    const tier: ModelTier = job.modelTier === "dragon" ? "dragon" : "premium";
+    const res = await callModel(
+      pickTierModel({ model: FOLLOW_UP_MODEL, dragonModel: FOLLOW_UP_DRAGON_MODEL }, tier),
+      messages,
+      { temperature: 0.5, max_tokens: 16384, apiKey }
+    );
 
     // Determine next turn number
     const turnNumber = job.followUps.length + 1;

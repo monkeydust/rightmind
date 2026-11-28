@@ -71,22 +71,46 @@ export function parseJSON<T = unknown>(raw: string): T {
 }
 
 /**
- * When a file is attached, swap text-only models (DeepSeek R1) for
- * a vision-capable alternative so every agent can see the document.
- * Keyed by tier: deepseek-r1-0528 is pinned in both rosters.
+ * When a file is attached, swap a text-only model for one that reads images,
+ * so every agent can see the document. Keyed by tier so a Dragon job stays
+ * on Dragon-priced models. Every premium pin reads images, so that side is empty.
  */
 const FILE_MODEL_SWAPS: Record<ModelTier, Record<string, string>> = {
-  premium: {
-    "deepseek/deepseek-r1-0528": "google/gemini-3.1-pro-preview",
-  },
-  // Dragon stays inside the tier rather than falling back to a
-  // premium-priced vision model. minimax-m3 is vision-capable at 1M context.
+  premium: {},
   dragon: {
-    "deepseek/deepseek-r1-0528": "minimax/minimax-m3",
-    "tencent/hy3": "minimax/minimax-m3",
-    "z-ai/glm-5.2": "minimax/minimax-m3",
+    "z-ai/glm-5.2": "minimax/minimax-m3.1-flash",
   },
 };
+
+export type ReasoningEffort = "minimal" | "low" | "medium" | "high";
+
+/**
+ * Thinking effort sent with each pinned model. Thinking and the answer share
+ * max_tokens. Each value is the model's own default on 2026-11-28, so sending
+ * it changes nothing today but stops a later default from deciding.
+ * The one exception is MiniMax M3.1 Flash, whose default is "max": OpenRouter
+ * sizes that at about 95% of max_tokens, and "high" at about 80%.
+ * null: the model offers no effort levels, so it is left alone.
+ */
+const MODEL_EFFORT: Record<string, ReasoningEffort | null> = {
+  "anthropic/claude-opus-5.5": "high",
+  "openai/gpt-6.2-sol": "medium",
+  "google/gemini-4-hydrogen": "medium",
+  "google/gemini-4-neon": "medium",
+  "google/gemini-3.5-flash-lite": "minimal",
+  "deepseek/deepseek-v4.1-flash-1017": "high",
+  "x-ai/grok-4.3": "low",
+  "minimax/minimax-m3.1-flash": "high",
+  "tencent/hy4": "high",
+  "z-ai/glm-5.2": "high",
+  "moonshotai/kimi-k2.6": null,
+  "xiaomi/mimo-v2.6-pro": null,
+};
+
+/** undefined for a model with no entry. A test keeps every pinned model in the table. */
+export function effortFor(model: string): ReasoningEffort | null | undefined {
+  return MODEL_EFFORT[model];
+}
 
 export function resolveModel(
   model: string,
@@ -101,6 +125,7 @@ export async function callModel(
   model: string,
   messages: LLMMessage[],
   options?: {
+    /** Not sent on JSON calls (see below) */
     temperature?: number;
     max_tokens?: number;
     /** Optional JSON mode — instructs the model to respond with valid JSON */
@@ -109,11 +134,8 @@ export async function callModel(
     webSearch?: boolean;
     /** Per-user API key (BYOK) — falls back to env OPENROUTER_API_KEY */
     apiKey?: string;
-    /** Enable reasoning/thinking traces (billed as output tokens) */
-    reasoning?: {
-      effort?: "low" | "medium" | "high";
-      max_tokens?: number;
-    };
+    /** Return the thinking trace with the answer. Thinking is billed either way. */
+    includeReasoning?: boolean;
   }
 ): Promise<LLMResponse & { _durationMs: number }> {
   const apiKey = options?.apiKey || process.env.OPENROUTER_API_KEY;
@@ -123,18 +145,32 @@ export async function callModel(
 
   const startTime = Date.now();
 
+  // JSON mode and web search are MUTUALLY EXCLUSIVE on OpenRouter.
+  // Web search is on by default for non-JSON calls.
+  const useJson = options?.json === true;
+  const useWebSearch = !useJson && options?.webSearch !== false;
+
   const body: Record<string, unknown> = {
     model,
     messages,
-    temperature: options?.temperature ?? 0.7,
-    // Headroom for reasoning models that count thinking against max_tokens
-    // (Claude Opus 5 thinks by default). Judges override this with 16384.
+    // Headroom for reasoning models that count thinking against max_tokens.
+    // Judges override this with 16384.
     max_tokens: options?.max_tokens ?? 8192,
-    // Privacy: prefer providers that don't collect/train on data
     provider: {
+      // Privacy: only providers that don't collect/train on data
       data_collection: "deny",
+      // A provider without JSON mode would otherwise take the call and
+      // ignore response_format.
+      ...(useJson ? { require_parameters: true } : {}),
     },
   };
+
+  // require_parameters drops every provider that lacks any parameter in the
+  // request, and no Anthropic or OpenAI endpoint lists temperature. So a JSON
+  // call sends only what scripts/check-models.mjs checks (JSON_CALL_PARAMS).
+  if (!useJson) {
+    body.temperature = options?.temperature ?? 0.7;
+  }
 
   // Use free Cloudflare AI for PDF parsing (avoid Mistral OCR costs)
   // Only add the plugin if any message contains a file attachment
@@ -147,11 +183,6 @@ export async function callModel(
     ];
   }
 
-  // JSON mode and web search are MUTUALLY EXCLUSIVE on OpenRouter.
-  // Web search is on by default for non-JSON calls.
-  const useJson = options?.json === true;
-  const useWebSearch = !useJson && options?.webSearch !== false;
-
   if (useJson) {
     body.response_format = { type: "json_object" };
   }
@@ -160,12 +191,11 @@ export async function callModel(
     body.tools = [{ type: "openrouter:web_search" }];
   }
 
-  if (options?.reasoning) {
+  const effort = MODEL_EFFORT[model];
+  if (effort) {
     body.reasoning = {
-      effort: options.reasoning.effort ?? "medium",
-      ...(options.reasoning.max_tokens
-        ? { max_tokens: options.reasoning.max_tokens }
-        : {}),
+      effort,
+      ...(options?.includeReasoning ? {} : { exclude: true }),
     };
   }
 

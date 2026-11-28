@@ -121,11 +121,12 @@ export default function WhyPage() {
           </h3>
           <p style={{ margin: 0 }}>
             Your challenge is sent to a team of AI agents, each running on a
-            different state-of-the-art model (Claude Opus, GPT-5, Gemini
-            Flash, DeepSeek R1, Grok). Depending on which strategy you chose, they
+            different state-of-the-art model (Claude Opus, GPT-6, Gemini
+            4, DeepSeek V4.1, Grok). Depending on which strategy you chose, they
             work in parallel, debate adversarially, negotiate consensus, or
             decompose the problem into sub-tasks. Every agent has internet
-            access for real-time data.
+            access for real-time data; the judge that writes the final report
+            works only from what the agents found.
           </p>
         </div>
 
@@ -242,16 +243,16 @@ export default function WhyPage() {
             with strong safety awareness
           </li>
           <li style={{ marginBottom: "6px" }}>
-            <strong>OpenAI GPT-5</strong>: Broad world knowledge with strong
+            <strong>OpenAI GPT-6</strong>: Broad world knowledge with strong
             structured output
           </li>
           <li style={{ marginBottom: "6px" }}>
-            <strong>Google Gemini Flash</strong>: Fast, cost-efficient analysis
+            <strong>Google Gemini 4</strong>: Fast, cost-efficient analysis
             with multimodal grounding
           </li>
           <li style={{ marginBottom: "6px" }}>
-            <strong>DeepSeek R1</strong>: Deep chain-of-thought reasoning with
-            transparent thinking traces
+            <strong>DeepSeek V4.1</strong>: Fast step-by-step reasoning from an
+            independent lab
           </li>
           <li style={{ marginBottom: "6px" }}>
             <strong>xAI Grok</strong>: An independent architecture used for the
