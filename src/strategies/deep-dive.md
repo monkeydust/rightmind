@@ -21,8 +21,8 @@ arxivPapers:
     insight: "Multi-agent coordination helps most on decomposable tasks (+80.8%) and can hurt on sequential ones (-70%); fit between task and architecture decides"
 agents:
   - role: "Manager"
-    model: "openai/gpt-5.6-terra"
-    dragonModel: "minimax/minimax-m3"
+    model: "openai/gpt-6.2-sol"
+    dragonModel: "minimax/minimax-m3.1-flash"
     color: "#f59e0b"
     phase: "plan"
     systemPrompt: |
@@ -53,8 +53,8 @@ agents:
       Be precise. The specialists will ONLY see their sub-task description — they will NOT see the full original challenge. Everything they need must be in the description.
 
   - role: "Specialist Worker"
-    model: "google/gemini-3.5-flash-lite"
-    dragonModel: "tencent/hy3"
+    model: "google/gemini-4-hydrogen"
+    dragonModel: "tencent/hy4"
     color: "#3b82f6"
     phase: "execute"
     systemPrompt: |
@@ -75,7 +75,7 @@ agents:
 
 judge:
   role: "Manager — Final Review"
-  model: "openai/gpt-5.6-terra"
+  model: "openai/gpt-6.2-sol"
   dragonModel: "z-ai/glm-5.2"
   color: "#f59e0b"
   systemPrompt: |
