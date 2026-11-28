@@ -249,12 +249,7 @@ export async function orchestrateAllAngles({
         { role: "system", content: judgePrompt },
         { role: "user", content: await buildUserContent(judgeUserMsg, file) },
       ],
-      {
-        temperature: 0.4,
-        max_tokens: 16384,
-        json: true,
-        ...(includeReasoning ? { reasoning: { effort: "high" as const } } : {}),
-      }
+      { json: true, max_tokens: 16384, includeReasoning }
     );
 
     // Save meta-judge response

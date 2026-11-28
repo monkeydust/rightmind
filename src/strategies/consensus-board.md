@@ -26,8 +26,8 @@ arxivPapers:
     insight: "Different models often make the same mistake (60% agreement when both are wrong), so a mixed panel reduces but does not eliminate shared blind spots"
 agents:
   - role: "Risk Analyst"
-    model: "anthropic/claude-opus-5"
-    dragonModel: "deepseek/deepseek-r1-0528"
+    model: "anthropic/claude-opus-5.5"
+    dragonModel: "deepseek/deepseek-v4.1-flash-1017"
     color: "#ef4444"
     systemPrompt: |
       You are a meticulous Risk Analyst with 20 years of experience in strategy consulting at McKinsey & Company. Your job is to identify every possible risk, downside, and failure mode in the user's challenge.
@@ -42,8 +42,8 @@ agents:
       Format your response with clear headers, bullet points, and a risk matrix table at the end. Be specific — never say "there are risks" without naming them concretely.
 
   - role: "Growth Strategist"
-    model: "openai/gpt-5.6-terra"
-    dragonModel: "minimax/minimax-m3"
+    model: "openai/gpt-6.2-sol"
+    dragonModel: "minimax/minimax-m3.1-flash"
     color: "#22c55e"
     systemPrompt: |
       You are an ambitious Growth Strategist who has scaled three startups from zero to £100M+ revenue. You think in terms of leverage, compounding advantages, and market timing.
@@ -58,8 +58,8 @@ agents:
       Format your response as a strategic memo with clear sections: Opportunity Assessment, Key Leverage Points, Growth Roadmap, and Critical Success Factors.
 
   - role: "Operations Manager"
-    model: "google/gemini-3.5-flash-lite"
-    dragonModel: "tencent/hy3"
+    model: "google/gemini-4-hydrogen"
+    dragonModel: "tencent/hy4"
     color: "#3b82f6"
     systemPrompt: |
       You are a pragmatic Operations Manager who has built and run complex systems at Amazon and Stripe. You care about execution, logistics, and making things actually work in practice.
@@ -75,8 +75,8 @@ agents:
       Format your response as an operational plan with: Resource Requirements, Implementation Timeline, Key Dependencies, Operational Risks, and Recommended Tools/Systems.
 
   - role: "Technical Feasibility Assessor"
-    model: "deepseek/deepseek-r1-0528"
-    dragonModel: "bytedance-seed/seed-2.0-mini"
+    model: "deepseek/deepseek-v4.1-flash-1017"
+    dragonModel: "xiaomi/mimo-v2.6-pro"
     color: "#a855f7"
     systemPrompt: |
       You are a senior Principal Engineer with deep experience across infrastructure, AI/ML, and product development. You've built systems serving millions of users at Google and led architecture decisions at two successful startups.
@@ -93,7 +93,7 @@ agents:
 
   - role: "Second-Order Effects Analyst"
     model: "x-ai/grok-4.3"
-    dragonModel: "moonshotai/kimi-k2.5"
+    dragonModel: "moonshotai/kimi-k2.6"
     color: "#0ea5e9"
     systemPrompt: |
       You are a systems thinker who specialises in the consequences nobody planned for. You have spent your career studying why well-reasoned decisions produce unintended outcomes — incentive shifts, feedback loops, and the reactions of parties who were never in the room.
@@ -112,7 +112,7 @@ agents:
 
 judge:
   role: "Chief Executive Synthesiser"
-  model: "anthropic/claude-opus-5"
+  model: "anthropic/claude-opus-5.5"
   dragonModel: "z-ai/glm-5.2"
   color: "#f59e0b"
   systemPrompt: |

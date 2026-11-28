@@ -11,8 +11,8 @@
  *
  * Prints one line per model ID. Exit code:
  *   0  every ID is served
- *   1  at least one ID is dead (not found, or no endpoints)
- *   2  warnings only (single provider, or JSON needed but unsupported)
+ *   1  at least one ID is dead (not found, no endpoints, or no endpoint can serve its JSON calls)
+ *   2  warnings only (single provider)
  *   3  could not check (OpenRouter unreachable, or an ID could not be read from source)
  */
 
@@ -25,6 +25,13 @@ const MODEL_ID = /^~?[a-z0-9][a-z0-9-]*\/[a-z0-9][a-z0-9._:-]*$/i;
 const RETRY_DELAYS_MS = [500, 1500];
 
 export const EXIT = { OK: 0, DEAD: 1, WARN: 2, UNCHECKED: 3 };
+
+/**
+ * The parameters callModel() sends on a JSON call. It also sets
+ * provider.require_parameters there, so OpenRouter only routes to an endpoint
+ * that lists all of them. A test compares this list with the real request.
+ */
+export const JSON_CALL_PARAMS = ["response_format", "max_tokens", "reasoning"];
 
 // ─── Collect IDs from source ────────────────────────────────────────────────
 
@@ -130,36 +137,56 @@ function sourceFiles(root) {
     .map((f) => `src/${f}`);
 }
 
-/** Models passed to callModel() as a literal or as a constant declared in the same file. */
+/** The first argument of a call, given the index just past its opening parenthesis. */
+function firstArgument(text, open) {
+  let depth = 0;
+  for (let i = open; i < text.length; i++) {
+    const ch = text[i];
+    if ("([{".includes(ch)) depth++;
+    else if (")]}".includes(ch)) {
+      if (depth === 0) return text.slice(open, i);
+      depth--;
+    } else if (ch === "," && depth === 0) return text.slice(open, i);
+  }
+  return text.slice(open);
+}
+
+/**
+ * Models passed to callModel() as a literal, or through upper-case constants
+ * declared in the same file (alone, or inside a call such as pickTierModel).
+ */
 function collectCallSites(root, uses, problems) {
   for (const file of sourceFiles(root)) {
     const text = fs.readFileSync(path.join(root, file), "utf-8");
     if (!text.includes("callModel(")) continue;
 
-    for (const call of text.matchAll(/(function\s+)?\bcallModel\(\s*([^,\s)]+)/g)) {
+    for (const call of text.matchAll(/(function\s+)?\bcallModel\(/g)) {
       if (call[1]) continue;
-      const arg = call[2];
+      const arg = firstArgument(text, call.index + call[0].length).trim();
       const line = text.slice(0, call.index).split("\n").length;
       const callText = text.slice(call.index, text.indexOf(");", call.index) + 1 || undefined);
       const needsJson = /\bjson:\s*true\b/.test(callText);
+      const where = file.replace(/^src\/app\/api\//, "").replace(/\/route\.ts$/, "");
 
-      let id = null;
+      const found = [];
       const literal = arg.match(/^["'`]([^"'`]+)["'`]$/);
-      if (literal) id = literal[1];
-      else if (/^[A-Z][A-Z0-9_]*$/.test(arg)) {
-        const decl = text.match(new RegExp(`\\bconst\\s+${arg}\\s*(?::\\s*string\\s*)?=\\s*["'\`]([^"'\`]+)["'\`]`));
-        if (decl) id = decl[1];
-        else {
-          problems.push({ file, line, message: `callModel(${arg}): no string constant ${arg} in this file` });
+      if (literal) found.push({ name: arg, id: literal[1] });
+      else {
+        for (const [name] of arg.matchAll(/\b[A-Z][A-Z0-9_]+\b/g)) {
+          const decl = text.match(new RegExp(`\\bconst\\s+${name}\\s*(?::\\s*string\\s*)?=\\s*["'\`]([^"'\`]+)["'\`]`));
+          if (decl) found.push({ name, id: decl[1] });
+          else problems.push({ file, line, message: `callModel(${name}): no string constant ${name} in this file` });
+        }
+      }
+      // Neither a literal nor a constant: resolved at run time from strategy config.
+
+      for (const { name, id } of found) {
+        if (!MODEL_ID.test(id)) {
+          problems.push({ file, line, message: `callModel(${name}): "${id}" is not a model ID` });
           continue;
         }
-      } else continue; // resolved at run time from strategy config
-
-      if (!MODEL_ID.test(id)) {
-        problems.push({ file, line, message: `callModel(${arg}): "${id}" is not a model ID` });
-        continue;
+        uses.push({ id, file, line, where, needsJson });
       }
-      uses.push({ id, file, line, where: file.replace(/^src\/app\/api\//, "").replace(/\/route\.ts$/, ""), needsJson });
     }
   }
 }
@@ -233,16 +260,26 @@ export function assess(model, result, width = 0) {
   if (result.endpoints.length === 0) return row("DEAD", `0 endpoints; ${uses}: ${places}`);
 
   const endpoints = result.endpoints;
-  const providers = [...new Set(endpoints.map((e) => e.provider_name || "unknown"))];
-  const json = endpoints.filter((e) => (e.supported_parameters || []).includes("response_format")).length;
+  const providersOf = (list) => [...new Set(list.map((e) => e.provider_name || "unknown"))];
+  const providers = providersOf(endpoints);
+  const jsonEndpoints = endpoints.filter((e) =>
+    JSON_CALL_PARAMS.every((p) => (e.supported_parameters || []).includes(p))
+  );
+  const json = jsonEndpoints.length;
   const facts =
     `${endpoints.length} ${endpoints.length === 1 ? "endpoint" : "endpoints"}, ` +
     `${providers.length} ${providers.length === 1 ? "provider" : "providers"}, ` +
     `json ${json}/${endpoints.length}${model.needsJson ? " (needed)" : ""}, ${uses}`;
 
+  if (model.needsJson && json === 0) {
+    return row("DEAD", `${facts}; no endpoint can serve a JSON call (${JSON_CALL_PARAMS.join(", ")}): ${places}`);
+  }
+
   const warnings = [];
   if (providers.length === 1) warnings.push(`single provider (${providers[0]})`);
-  if (model.needsJson && json === 0) warnings.push("needs JSON but no endpoint supports response_format");
+  else if (model.needsJson && providersOf(jsonEndpoints).length === 1) {
+    warnings.push(`single provider for JSON calls (${providersOf(jsonEndpoints)[0]})`);
+  }
   if (warnings.length === 0) return row("OK", facts);
   return row("WARN", `${facts}; ${warnings.join("; ")}: ${places}`);
 }
