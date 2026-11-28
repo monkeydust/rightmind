@@ -28,8 +28,12 @@ file, RELEASE batches the changes into **one** `docs:` commit per release
 - **Can approve commits, pushes and deploys** on the user's behalf (the user
   confirmed this directly in the MAESTRO session on 2026-11-07). MAESTRO approves by
   sending `APPROVED <what>` to RELEASE. This doesn't skip any RELEASE step.
-- **Cannot approve paid runs**, changes to this rule, or anything destructive
-  (data deletion, force push, rewriting history). Those need the user.
+- **Can approve paid runs** (behaviour checks, model A/B runs) on the user's behalf
+  (the user granted this in the MAESTRO session on 2026-11-28). MAESTRO sends
+  `APPROVED PAID <check> (~$cost)` to the agent that runs it, and that agent reports
+  the actual cost.
+- **Cannot approve** changes to this rule or anything destructive (data deletion,
+  force push, rewriting history). Those need the user.
 
 ## Communication (all agents)
 - Address sessions by name with `SendMessage`: `MAESTRO`, `RESEARCH`, `RELEASE`.
@@ -97,7 +101,7 @@ Steps, in order. Stop and report to the user if any step fails.
 4. **Commit and push**, only after the user or MAESTRO approves. Only RELEASE commits,
    as `git -c user.name=RELEASE -c user.email=jklondon@gmail.com commit ...`. Use conventional
    messages (`fix:`, `feat:`, `docs:`) and push to `origin master`
-   (github.com/monkeydust/rightmind).
+   (github.com/monkeydust/rightmind, through the deploy key; see Production facts).
 5. **Deploy**, only after the user or MAESTRO approves, because a restart kills any
    in-flight job (the startup sweep marks it orphaned). Check for running jobs first.
    `docker-compose` 1.29.2 crashes when recreating containers, so run:
@@ -122,6 +126,9 @@ then repeat step 5. For the code, `git revert` the release commit and push.
   an image from before the email feature won't start. Follow the rollback steps in
   `/root/agents/rightmind/handoffs/RELEASE-email.md`.
 - Secrets are in `.env.prod`, not `.env`.
+- GitHub: `origin` is `git@github-rightmind:monkeydust/rightmind.git`. The host alias
+  `github-rightmind` (in `~/.ssh/config`) uses the deploy key `~/.ssh/rightmind_deploy`,
+  which the user added on 2026-11-28. Only RELEASE pushes. Never print, copy or replace the key.
 - The SQLite database lives in the `rightmind_sqlite_data` Docker volume.
 - Other apps run on this server (RightRead :3003, RightScribe :3020, and one on :3000).
   Never touch their containers.
@@ -170,8 +177,8 @@ fix to a strategy works. When a change touches an orchestrator or a strategy,
 RELEASE (or RESEARCH, by hand) runs one job per affected strategy on the
 cheapest tier (Dragon) against the smoke container. It writes down the job ID and
 whether the fixed behaviour actually happened. These runs cost money, so they
-need the user's OK, given in your own session. If they're skipped, the
-report must say so.
+need an OK sent directly by the user or MAESTRO (`APPROVED PAID ...`). Report the
+actual cost. If they're skipped, the report must say so.
 
 ## Where things go
 - Research reports go in `/root/reports/`, notes in `/root/research_notes/<topic>/`.
