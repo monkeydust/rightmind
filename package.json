@@ -8,7 +8,8 @@
     "start": "next start",
     "lint": "eslint",
     "test": "vitest run",
-    "db:backup": "node scripts/backup-db.js"
+    "db:backup": "node scripts/backup-db.js",
+    "check:models": "node scripts/check-models.mjs"
   },
   "dependencies": {
     "@auth/prisma-adapter": "^2.11.2",
