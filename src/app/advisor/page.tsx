@@ -935,7 +935,7 @@ export default function AdvisorPage() {
             lineHeight: 1.4,
           }}>
             <span style={{ fontSize: "13px", flexShrink: 0 }}>💡</span>
-            <span>Your file will be sent to every agent in the strategy. This increases token usage proportionally. Text-only models (DeepSeek R1) will be swapped for Gemini 3.1 Pro to enable document understanding.</span>
+            <span>Your file will be sent to every agent in the strategy. This increases token usage proportionally. In Dragon mode the judge (GLM-5.2, text-only) is swapped for MiniMax M3.1 Flash so it can read the file.</span>
           </div>
         )}
       </div>
@@ -1085,7 +1085,7 @@ export default function AdvisorPage() {
 
             {/* Dragon tier — cheaper open-weight roster */}
             <label
-              title="Run the panel on a cheaper roster of open-weight models (DeepSeek, MiniMax, Moonshot, Zhipu, Tencent, ByteDance) instead of the frontier models. Roughly 7x cheaper. Inference is served by those labs' providers."
+              title="Run the panel on a cheaper roster of open-weight models (DeepSeek, MiniMax, Moonshot, Zhipu, Tencent, Xiaomi) instead of the frontier models. Roughly 7x cheaper. Inference is served by those labs' providers."
               style={{ display: "flex", alignItems: "center", gap: "4px", fontSize: "12px", color: dragonMode ? "var(--claret)" : "var(--grey)", cursor: "pointer", userSelect: "none", fontWeight: dragonMode ? 600 : 400 }}
             >
               <input

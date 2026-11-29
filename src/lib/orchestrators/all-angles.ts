@@ -7,7 +7,7 @@
  */
 
 import { prisma } from "@/lib/db";
-import { callModel, parseJSON } from "@/lib/llm";
+import { callModel, parseJSON, JUDGE_MAX_TOKENS } from "@/lib/llm";
 import { isJobCancelled, clearCancellation } from "@/lib/cancellation";
 import { onJobComplete, onJobFailed, recordedSpend } from "@/lib/job-complete";
 import { buildUserContent } from "@/lib/file-content";
@@ -249,12 +249,7 @@ export async function orchestrateAllAngles({
         { role: "system", content: judgePrompt },
         { role: "user", content: await buildUserContent(judgeUserMsg, file) },
       ],
-      {
-        temperature: 0.4,
-        max_tokens: 16384,
-        json: true,
-        ...(includeReasoning ? { reasoning: { effort: "high" as const } } : {}),
-      }
+      { json: true, max_tokens: JUDGE_MAX_TOKENS, deep: true, includeReasoning }
     );
 
     // Save meta-judge response

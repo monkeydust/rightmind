@@ -71,22 +71,70 @@ export function parseJSON<T = unknown>(raw: string): T {
 }
 
 /**
- * When a file is attached, swap text-only models (DeepSeek R1) for
- * a vision-capable alternative so every agent can see the document.
- * Keyed by tier: deepseek-r1-0528 is pinned in both rosters.
+ * When a file is attached, swap a text-only model for one that reads images,
+ * so every agent can see the document. Keyed by tier so a Dragon job stays
+ * on Dragon-priced models. Every premium pin reads images, so that side is empty.
  */
 const FILE_MODEL_SWAPS: Record<ModelTier, Record<string, string>> = {
-  premium: {
-    "deepseek/deepseek-r1-0528": "google/gemini-3.1-pro-preview",
-  },
-  // Dragon stays inside the tier rather than falling back to a
-  // premium-priced vision model. minimax-m3 is vision-capable at 1M context.
+  premium: {},
   dragon: {
-    "deepseek/deepseek-r1-0528": "minimax/minimax-m3",
-    "tencent/hy3": "minimax/minimax-m3",
-    "z-ai/glm-5.2": "minimax/minimax-m3",
+    "z-ai/glm-5.2": "minimax/minimax-m3.1-flash",
   },
 };
+
+export type ReasoningEffort = "none" | "minimal" | "low" | "medium" | "high";
+
+/**
+ * Thinking effort for each pinned model. Thinking and the answer share
+ * max_tokens, and OpenRouter sizes thinking as a share of it (high about 80%,
+ * medium 50%, low 20%), so more room also allows more thinking.
+ *
+ * normal: every call unless the caller asks for `deep`. Sized so the answer
+ *    keeps half the room on a call that searches: at high and 8,192 tokens,
+ *    Opus 5.5, DeepSeek V4.1 Flash and MiniMax M3.1 Flash were cut off or
+ *    returned nothing (paid runs, 2026-11-29).
+ * deep: judges, which do not search and run in one step. The one measured
+ *    judge call at high used under half its allowance.
+ * least: the lowest level the model accepts, for the one retry after a reply
+ *    ran out of room before the answer.
+ * null: the model offers no effort levels, so nothing is sent.
+ *
+ * Hy4 runs with thinking off. With it on, at any level and with up to four
+ * times the room, it spent the whole budget thinking and wrote no answer
+ * (7 measured calls, 2026-11-28; Hy3 did the same).
+ */
+type Effort = { normal: ReasoningEffort; least: ReasoningEffort; deep?: ReasoningEffort };
+
+const MODEL_EFFORT: Record<string, Effort | null> = {
+  "anthropic/claude-fable-5.2": { normal: "medium", deep: "high", least: "low" },
+  "anthropic/claude-opus-5.5": { normal: "medium", deep: "high", least: "low" },
+  "google/gemini-4-neon": { normal: "medium", deep: "high", least: "low" },
+  "openai/gpt-6.2-astra": { normal: "medium", deep: "high", least: "low" },
+  "openai/gpt-6.2-sol": { normal: "medium", least: "low" },
+  "google/gemini-4-hydrogen": { normal: "medium", least: "low" },
+  "google/gemini-3.5-flash-lite": { normal: "minimal", least: "minimal" },
+  // No medium level exists. At high it left the answer too little room in 7 of 11 calls.
+  "deepseek/deepseek-v4.1-flash-1017": { normal: "low", least: "none" },
+  "x-ai/grok-4.3": { normal: "low", least: "none" },
+  // Its own default is max, about 95% of max_tokens.
+  "minimax/minimax-m3.1-flash": { normal: "medium", least: "low" },
+  "tencent/hy4": { normal: "none", least: "none" },
+  "z-ai/glm-5.2": { normal: "high", least: "none" },
+  "moonshotai/kimi-k2.6": null,
+  "xiaomi/mimo-v2.6-pro": null,
+};
+
+/** undefined for a model with no entry. A test keeps every pinned model in the table. */
+export function effortFor(model: string, deep = false): ReasoningEffort | null | undefined {
+  const entry = MODEL_EFFORT[model];
+  if (!entry) return entry;
+  return (deep && entry.deep) || entry.normal;
+}
+
+/** The `reasoning` field of a request. With thinking off there is no trace to leave out. */
+function reasoningField(effort: ReasoningEffort, includeTrace: boolean) {
+  return effort === "none" || includeTrace ? { effort } : { effort, exclude: true };
+}
 
 export function resolveModel(
   model: string,
@@ -97,77 +145,61 @@ export function resolveModel(
   return FILE_MODEL_SWAPS[tier][model] ?? model;
 }
 
-export async function callModel(
+/**
+ * An analysis or a report is never this short. A reply under it is what a
+ * model writes between searches ("I'll research ... before building ..."),
+ * a stub, or a refusal. Measured on 2026-11-28: between-search text ran from
+ * 85 to 692 characters; the shortest real agent answer was 2,914.
+ */
+export const MIN_ANSWER_CHARS = 1500;
+
+/** finish_reason values that mean the model never got to write its answer. */
+const NO_ANSWER_REASONS = new Set(["tool_calls", "error", "content_filter"]);
+
+/**
+ * Room for thinking plus the answer, per step of a search. Sized from the
+ * largest answer measured in each kind of seat on 2026-11-29, plus half again,
+ * doubled because `normal` effort may give half the room to thinking.
+ */
+/** Panel analyses and Round Table rounds: largest answer about 4,800 tokens. */
+export const DEFAULT_MAX_TOKENS = 16384;
+/** Stress Tester proposer and refiner: largest answer about 5,700 tokens. */
+export const DEBATE_MAX_TOKENS = 20480;
+/** Deep Dive workers: largest answer 13,927 tokens. */
+export const WORKER_MAX_TOKENS = 32768;
+/** Judges and the Meta-Judge: largest answer 7,980 tokens, at `deep` effort. */
+export const JUDGE_MAX_TOKENS = 32768;
+
+/**
+ * A model that needs more than the caller's room. DeepSeek V4.1 Flash wrote
+ * answers of up to 7,658 tokens and ran out at 8,192 in 7 of 11 calls.
+ * Applied only to calls that ask for DEFAULT_MAX_TOKENS or more, so a small
+ * call (Refine) keeps its own limit.
+ */
+const MODEL_MIN_TOKENS: Record<string, number> = {
+  "deepseek/deepseek-v4.1-flash-1017": 24576,
+};
+
+/** A retry after running out of room doubles max_tokens, up to this. */
+const MAX_RETRY_TOKENS = 65536;
+
+type ModelReply = LLMResponse & { _durationMs: number; _reasoningTokens?: number; _searches?: number };
+
+/** Why a reply cannot be used as an answer, or null if it can. */
+function noAnswer(reply: ModelReply, minChars: number): string | null {
+  const chars = reply.content.trim().length;
+  const reason = reply.finishReason ? `finish_reason "${reply.finishReason}"` : "no finish_reason";
+  if (reply.finishReason && NO_ANSWER_REASONS.has(reply.finishReason)) return `${reason}, ${chars} chars`;
+  if (chars < minChars) return `${chars} chars where at least ${minChars} are expected, ${reason}`;
+  return null;
+}
+
+async function send(
+  apiKey: string,
   model: string,
-  messages: LLMMessage[],
-  options?: {
-    temperature?: number;
-    max_tokens?: number;
-    /** Optional JSON mode — instructs the model to respond with valid JSON */
-    json?: boolean;
-    /** Enable OpenRouter web search — model can fetch live internet data */
-    webSearch?: boolean;
-    /** Per-user API key (BYOK) — falls back to env OPENROUTER_API_KEY */
-    apiKey?: string;
-    /** Enable reasoning/thinking traces (billed as output tokens) */
-    reasoning?: {
-      effort?: "low" | "medium" | "high";
-      max_tokens?: number;
-    };
-  }
-): Promise<LLMResponse & { _durationMs: number }> {
-  const apiKey = options?.apiKey || process.env.OPENROUTER_API_KEY;
-  if (!apiKey) {
-    throw new Error("No OpenRouter API key available. Please add your API key in Settings.");
-  }
-
+  body: Record<string, unknown>
+): Promise<ModelReply> {
   const startTime = Date.now();
-
-  const body: Record<string, unknown> = {
-    model,
-    messages,
-    temperature: options?.temperature ?? 0.7,
-    // Headroom for reasoning models that count thinking against max_tokens
-    // (Claude Opus 5 thinks by default). Judges override this with 16384.
-    max_tokens: options?.max_tokens ?? 8192,
-    // Privacy: prefer providers that don't collect/train on data
-    provider: {
-      data_collection: "deny",
-    },
-  };
-
-  // Use free Cloudflare AI for PDF parsing (avoid Mistral OCR costs)
-  // Only add the plugin if any message contains a file attachment
-  const hasFile = messages.some(
-    (m) => Array.isArray(m.content) && m.content.some((p) => p.type === "file")
-  );
-  if (hasFile) {
-    body.plugins = [
-      { id: "file-parser", pdf: { engine: "cloudflare-ai" } },
-    ];
-  }
-
-  // JSON mode and web search are MUTUALLY EXCLUSIVE on OpenRouter.
-  // Web search is on by default for non-JSON calls.
-  const useJson = options?.json === true;
-  const useWebSearch = !useJson && options?.webSearch !== false;
-
-  if (useJson) {
-    body.response_format = { type: "json_object" };
-  }
-
-  if (useWebSearch) {
-    body.tools = [{ type: "openrouter:web_search" }];
-  }
-
-  if (options?.reasoning) {
-    body.reasoning = {
-      effort: options.reasoning.effort ?? "medium",
-      ...(options.reasoning.max_tokens
-        ? { max_tokens: options.reasoning.max_tokens }
-        : {}),
-    };
-  }
 
   const res = await fetch(OPENROUTER_URL, {
     method: "POST",
@@ -195,21 +227,19 @@ export async function callModel(
     throw new Error(`OpenRouter Error: ${errorMsg}`);
   }
 
+  // With web search, OpenRouter runs the search loop and returns one message.
+  // Its content can hold text the model wrote between searches, so non-empty
+  // content does not prove there is an answer. callModel() checks.
   const choice = data.choices?.[0];
-  if (!choice?.message?.content) {
-    throw new Error(
-      `OpenRouter returned no content. Response: ${JSON.stringify(data)}`
-    );
-  }
-
-  // Extract reasoning from the response (OpenRouter unified field)
-  const reasoning = choice.message.reasoning || undefined;
+  const content = typeof choice?.message?.content === "string" ? choice.message.content : "";
 
   return {
     id: data.id || "unknown",
     model: data.model || model,
-    content: choice.message.content,
-    reasoning,
+    content,
+    // Extract reasoning from the response (OpenRouter unified field)
+    reasoning: choice?.message?.reasoning || undefined,
+    finishReason: choice?.finish_reason || undefined,
     usage: {
       prompt_tokens: data.usage?.prompt_tokens ?? 0,
       completion_tokens: data.usage?.completion_tokens ?? 0,
@@ -217,6 +247,158 @@ export async function callModel(
       costUsd: typeof data.usage?.cost === "number" ? data.usage.cost : 0,
     },
     _durationMs: durationMs,
+    _reasoningTokens: data.usage?.completion_tokens_details?.reasoning_tokens,
+    _searches: data.usage?.server_tool_use_details?.web_search_requests,
   };
+}
+
+/**
+ * What a reply used, for the log. Budgets are sized from these lines: the
+ * database keeps output tokens but not how many of them were thinking.
+ */
+function used(reply: ModelReply, maxTokens: number): string {
+  const part = (label: string, value: number | undefined) => (value === undefined ? "" : `, ${label} ${value}`);
+  return (
+    `${reply.usage.completion_tokens} output tokens${part("thinking", reply._reasoningTokens)}` +
+    `${part("searches", reply._searches)}, max_tokens ${maxTokens}, ${reply.content.trim().length} chars, ` +
+    `finish_reason "${reply.finishReason ?? "none"}"`
+  );
+}
+
+/**
+ * One model call. A reply that is empty, ends on a tool call or an error, or
+ * is shorter than `minChars` is not an answer: the call is made once more, and
+ * if that fails too it throws. It never returns such a reply as a success.
+ */
+export async function callModel(
+  model: string,
+  messages: LLMMessage[],
+  options?: {
+    /** Not sent on JSON calls (see below) */
+    temperature?: number;
+    max_tokens?: number;
+    /** Optional JSON mode — instructs the model to respond with valid JSON */
+    json?: boolean;
+    /** Enable OpenRouter web search — model can fetch live internet data */
+    webSearch?: boolean;
+    /** Per-user API key (BYOK) — falls back to env OPENROUTER_API_KEY */
+    apiKey?: string;
+    /** Return the thinking trace with the answer. Thinking is billed either way. */
+    includeReasoning?: boolean;
+    /** Shortest reply that counts as an answer (default 1). Analyses and reports pass MIN_ANSWER_CHARS. */
+    minChars?: number;
+    /** Use the model's `deep` effort. For judges: no search, one step, JUDGE_MAX_TOKENS. */
+    deep?: boolean;
+  }
+): Promise<ModelReply> {
+  const apiKey = options?.apiKey || process.env.OPENROUTER_API_KEY;
+  if (!apiKey) {
+    throw new Error("No OpenRouter API key available. Please add your API key in Settings.");
+  }
+
+  // JSON mode and web search are MUTUALLY EXCLUSIVE on OpenRouter.
+  // Web search is on by default for non-JSON calls.
+  const useJson = options?.json === true;
+  const useWebSearch = !useJson && options?.webSearch !== false;
+  const asked = options?.max_tokens ?? DEFAULT_MAX_TOKENS;
+  const maxTokens = asked >= DEFAULT_MAX_TOKENS ? Math.max(asked, MODEL_MIN_TOKENS[model] ?? 0) : asked;
+
+  const body: Record<string, unknown> = {
+    model,
+    messages,
+    // Thinking counts against this too. See DEFAULT_MAX_TOKENS.
+    max_tokens: maxTokens,
+    provider: {
+      // Privacy: only providers that don't collect/train on data
+      data_collection: "deny",
+      // A provider without JSON mode would otherwise take the call and
+      // ignore response_format.
+      ...(useJson ? { require_parameters: true } : {}),
+    },
+  };
+
+  // require_parameters drops every provider that lacks any parameter in the
+  // request, and no Anthropic or OpenAI endpoint lists temperature. So a JSON
+  // call sends only what scripts/check-models.mjs checks (JSON_CALL_PARAMS).
+  if (!useJson) {
+    body.temperature = options?.temperature ?? 0.7;
+  }
+
+  // Use free Cloudflare AI for PDF parsing (avoid Mistral OCR costs)
+  // Only add the plugin if any message contains a file attachment
+  const hasFile = messages.some(
+    (m) => Array.isArray(m.content) && m.content.some((p) => p.type === "file")
+  );
+  if (hasFile) {
+    body.plugins = [
+      { id: "file-parser", pdf: { engine: "cloudflare-ai" } },
+    ];
+  }
+
+  if (useJson) {
+    body.response_format = { type: "json_object" };
+  }
+
+  if (useWebSearch) {
+    body.tools = [{ type: "openrouter:web_search" }];
+  }
+
+  const effort = MODEL_EFFORT[model];
+  const includeTrace = options?.includeReasoning === true;
+  if (effort) {
+    body.reasoning = reasoningField((options?.deep && effort.deep) || effort.normal, includeTrace);
+  }
+
+  const minChars = options?.minChars ?? 1;
+  const first = await send(apiKey, model, body);
+  let reply = first;
+  let roomUsed = maxTokens;
+  const problem = noAnswer(first, minChars);
+  console.log(`[callModel] ${model}: ${used(first, maxTokens)}`);
+
+  if (problem) {
+    console.warn(`[callModel] ${model}: ${problem}. Retrying once.`);
+    // Out of room before the answer: the same request would run out again.
+    // More room alone was measured not to help a model that thinks to fill it,
+    // so the retry also drops to the model's least thinking.
+    const outOfRoom = first.finishReason === "length";
+    if (outOfRoom) roomUsed = Math.max(maxTokens, Math.min(maxTokens * 2, MAX_RETRY_TOKENS));
+    const retryBody = outOfRoom
+      ? {
+          ...body,
+          max_tokens: roomUsed,
+          ...(effort ? { reasoning: reasoningField(effort.least, includeTrace) } : {}),
+        }
+      : body;
+    const second = await send(apiKey, model, retryBody);
+    console.log(`[callModel] ${model}: retry: ${used(second, roomUsed)}`);
+    const billed = first.usage.costUsd + second.usage.costUsd;
+    const stillWrong = noAnswer(second, minChars);
+    if (stillWrong) {
+      throw new Error(
+        `${model} gave no usable answer in 2 attempts ($${billed.toFixed(4)} billed): ${stillWrong}`
+      );
+    }
+    // Both attempts were billed.
+    reply = {
+      ...second,
+      usage: {
+        prompt_tokens: first.usage.prompt_tokens + second.usage.prompt_tokens,
+        completion_tokens: first.usage.completion_tokens + second.usage.completion_tokens,
+        total_tokens: first.usage.total_tokens + second.usage.total_tokens,
+        costUsd: billed,
+      },
+      _durationMs: first._durationMs + second._durationMs,
+      _reasoningTokens: second._reasoningTokens,
+      _searches: second._searches,
+    };
+  }
+
+  if (reply.finishReason === "length") {
+    console.warn(
+      `[callModel] ${model}: answer cut off at max_tokens (${reply.content.length} chars kept).`
+    );
+  }
+  return reply;
 }
 

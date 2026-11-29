@@ -131,6 +131,8 @@ export interface LLMResponse {
   model: string;
   content: string;
   reasoning?: string; // Thinking/reasoning trace if enabled
+  /** OpenRouter's finish_reason: "stop", "length" (cut off at max_tokens), "tool_calls", ... */
+  finishReason?: string;
   usage: {
     prompt_tokens: number;
     completion_tokens: number;

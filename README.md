@@ -20,7 +20,7 @@ https://github.com/user-attachments/assets/91ec217e-3f54-434e-bc2f-a0661a6f1a06
 
 **3. Synthesise** - A Judge reads everything the agents produced and writes the final report. Where they agreed, where they disagreed, what the verdict is, and what you should actually do next.
 
-**4. Follow up** - Read the report, then ask follow-up questions. Want to drill into something specific? Challenge a conclusion? Follow-ups are answered by a single model (`openai/gpt-5.6-terra`) that sees your original challenge, the report and every earlier follow-up. They don't re-run the multi-agent panel.
+**4. Follow up** - Read the report, then ask follow-up questions. Want to drill into something specific? Challenge a conclusion? Follow-ups are answered by a single model (`google/gemini-4-neon`, or `deepseek/deepseek-v4.1-flash-1017` on a Dragon job) that sees your original challenge, the report and every earlier follow-up. They don't re-run the multi-agent panel.
 
 ## Four strategies
 
@@ -37,19 +37,19 @@ Different problems need different approaches.
 
 ## Why different models matter
 
-This uses models from **five different providers**: Anthropic Claude, OpenAI GPT, Google Gemini, DeepSeek R1, and xAI Grok. Each was trained on different data, with different architectures, by different teams with different priorities. [Research shows](https://arxiv.org/abs/2505.16997) that mixing model families improves results over one model with different prompts. It helps, but it isn't full independence: [different models often make the same mistakes](https://arxiv.org/abs/2506.07962), especially the strongest ones. A mixed panel reduces shared blind spots; it doesn't eliminate them.
+This uses models from **five different providers**: Anthropic Claude, OpenAI GPT, Google Gemini, DeepSeek, and xAI Grok. Each was trained on different data, with different architectures, by different teams with different priorities. [Research shows](https://arxiv.org/abs/2505.16997) that mixing model families improves results over one model with different prompts. It helps, but it isn't full independence: [different models often make the same mistakes](https://arxiv.org/abs/2506.07962), especially the strongest ones. A mixed panel reduces shared blind spots; it doesn't eliminate them.
 
 ### Who's on the panel
 
-Models are pinned per role in `src/strategies/*.md` — change them there, no code required. Current roster (refreshed 2026-07-30):
+Models are pinned per role in `src/strategies/*.md` — change them there, no code required. Current roster (refreshed 2026-11-28; run `npm run check:models` to confirm every ID is still served):
 
 | Strategy | Agents | Judge |
 |---|---|---|
-| 🏛️ Consensus Board | Risk `claude-opus-5` · Growth `gpt-5.6-terra` · Ops `gemini-3.5-flash-lite` · Technical `deepseek-r1-0528` · Second-Order Effects `grok-4.3` | `claude-opus-5` |
-| 🔬 Deep Dive | Manager `gpt-5.6-terra` · Workers `gemini-3.5-flash-lite` | `gpt-5.6-terra` |
-| ⚔️ Stress Tester | Proposer `claude-opus-5` · Devil's Advocate `grok-4.3` · Refiner `claude-opus-5` | `gpt-5.6-terra` |
-| 🤝 Round Table | Market `gpt-5.6-terra` · Financial `claude-opus-5` · Industry `gemini-3.5-flash-lite` · Human Factors `deepseek-r1-0528` · Contrarian `grok-4.3` | `claude-opus-5` |
-| 🔮 All Angles | *(runs the four above)* | Meta-Judge `claude-opus-5` |
+| 🏛️ Consensus Board | Risk `claude-opus-5.5` · Growth `gpt-6.2-sol` · Ops `gemini-4-hydrogen` · Technical `deepseek-v4.1-flash-1017` · Second-Order Effects `grok-4.3` | `gemini-4-neon` |
+| 🔬 Deep Dive | Manager `gpt-6.2-astra` · Workers `gemini-4-neon` | `claude-opus-5.5` |
+| ⚔️ Stress Tester | Proposer `claude-fable-5.2` · Devil's Advocate `gemini-4-neon` · Refiner `claude-fable-5.2` | `gpt-6.2-astra` |
+| 🤝 Round Table | Market `gpt-6.2-sol` · Financial `claude-opus-5.5` · Industry `gemini-4-hydrogen` · Human Factors `deepseek-v4.1-flash-1017` · Contrarian `grok-4.3` | `gemini-4-neon` |
+| 🔮 All Angles | *(runs the four above)* | Meta-Judge `claude-fable-5.2` |
 
 ### 🐉 Dragon mode — the same panel, ~14× cheaper
 
@@ -60,17 +60,17 @@ Tick **Dragon** on the submit bar and the whole panel switches to a cheaper rost
 | Consensus Board | $0.90 / 8 min | **$0.06 / 4.5 min** |
 | All Angles | ~$3.60 | **$0.53** |
 
-Measured on the identical challenge, not estimated. Dragon came out **14× cheaper and nearly 2× faster** — the cheaper models also think and search less, so they burn far fewer tokens.
+Measured on the identical challenge on 2026-07-30, not estimated. Both rosters were refreshed on 2026-11-28 and have not been re-measured. Dragon came out **14× cheaper and nearly 2× faster** — the cheaper models also think and search less, so they burn far fewer tokens.
 
-Dragon keeps the same kind of diversity, because it is still six independent labs: **DeepSeek**, **MiniMax**, **Tencent**, **ByteDance**, **Moonshot**, and **Zhipu**. It's arguably the sharper test of the whole premise — if a heterogeneous panel of cheap models beats one expensive model, that's the strongest version of the claim. That test hasn't been run yet: the cost and speed above are measured, but Dragon's report quality hasn't been formally compared with the premium roster.
+Dragon keeps the same kind of diversity, because it is still six independent labs: **DeepSeek**, **MiniMax**, **Tencent**, **Xiaomi**, **Moonshot**, and **Zhipu**. It's arguably the sharper test of the whole premise — if a heterogeneous panel of cheap models beats one expensive model, that's the strongest version of the claim. That test hasn't been run yet: the cost and speed above are measured, but Dragon's report quality hasn't been formally compared with the premium roster.
 
 Jobs are labelled with a 🐉 DRAGON badge so you always know which roster produced a report. Worth knowing: these models are served by their respective labs' providers, which may matter if you have data-residency or procurement constraints.
 
 ### What it actually costs
 
-A measured Consensus Board run (5 agents + judge, a real strategy question) came to **$0.90 and 8 minutes** — 112k tokens. Worth knowing where that goes: the two Claude Opus 5 calls were **95% of the bill**. Opus 5 thinks by default and searches the web hard, so on the same prompt it pulled 21k input tokens where Gemini pulled 321.
+A measured Consensus Board run on the previous roster (2026-07-30; 5 agents + judge, a real strategy question) came to **$0.90 and 8 minutes** — 112k tokens. Worth knowing where that goes: the two Claude Opus 5 calls were **95% of the bill**. Opus 5 thinks by default and searches the web hard, so on the same prompt it pulled 21k input tokens where Gemini pulled 321. The current roster has not been measured: Opus 5.5 lists 20% cheaper, and judges no longer search the web.
 
-If that's too rich, the levers are in `src/strategies/*.md` and `src/lib/llm.ts`: swap Opus 5 for `claude-sonnet-5`, pass `reasoning: { effort: "low" }`, or set `webSearch: false` on roles that don't need live data. Cost and latency estimates shown in the UI are measured for Consensus Board and extrapolated for the rest — treat the others as rough.
+If that's too rich, the levers are in `src/strategies/*.md` and `src/lib/llm.ts`: swap Opus 5.5 for `claude-sonnet-5.5`, lower a model's thinking effort (`MODEL_EFFORT` in `llm.ts`), or set `webSearch: false` on roles that don't need live data. Cost and latency estimates shown in the UI are measured for Consensus Board and extrapolated for the rest — treat the others as rough.
 
 ## Things worth knowing about
 

@@ -11,7 +11,7 @@ import type { LLMMessage } from "@/lib/types";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/db";
 
-const MODEL = "google/gemini-3.1-flash-lite";
+const MODEL = "google/gemini-3.5-flash-lite";
 
 const QUESTIONS_SYSTEM = `You are helping a user formulate a follow-up question to a strategic analysis they received. They have a rough idea of what they want to explore further. Generate 3-5 clarifying questions to help them write a precise, targeted follow-up.
 
@@ -63,7 +63,7 @@ function safeParseJSON(raw: string) {
 /** Call model and parse JSON, retrying once on failure */
 async function callAndParse(
   messages: LLMMessage[],
-  opts: { temperature: number; max_tokens: number; apiKey?: string }
+  opts: { max_tokens: number; apiKey?: string }
 ) {
   for (let attempt = 0; attempt < 2; attempt++) {
     const res = await callModel(MODEL, messages, {
@@ -142,7 +142,7 @@ export async function POST(
           { role: "system", content: QUESTIONS_SYSTEM },
           { role: "user", content: userMsg },
         ],
-        { temperature: 0.7, max_tokens: 3000, apiKey }
+        { max_tokens: 3000, apiKey }
       );
       return Response.json(parsed);
 
@@ -166,7 +166,7 @@ export async function POST(
           { role: "system", content: SYNTHESISE_SYSTEM },
           { role: "user", content: userMsg },
         ],
-        { temperature: 0.6, max_tokens: 3000, apiKey }
+        { max_tokens: 3000, apiKey }
       );
       return Response.json(parsed);
 

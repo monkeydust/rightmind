@@ -27,7 +27,7 @@ arxivPapers:
 agents: []
 judge:
   role: "Meta-Judge"
-  model: "anthropic/claude-opus-5"
+  model: "anthropic/claude-fable-5.2"
   dragonModel: "z-ai/glm-5.2"
   color: "#6366f1"
   systemPrompt: |
