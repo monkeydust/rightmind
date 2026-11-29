@@ -183,6 +183,44 @@ const MODEL_MIN_TOKENS: Record<string, number> = {
 /** A retry after running out of room doubles max_tokens, up to this. */
 const MAX_RETRY_TOKENS = 65536;
 
+const MONTHS = [
+  "January", "February", "March", "April", "May", "June",
+  "July", "August", "September", "October", "November", "December",
+];
+
+/**
+ * What every model is told about the date. Without it a model that does not
+ * search has to guess the year, and "next spring" in a challenge means nothing:
+ * four of seven Dragon benchmark reports planned for a spring that had passed
+ * (2026-11-29, /root/reports/rightmind-bakery-compare.md).
+ *
+ * UTC, and the day only. A time of day would change every request and defeat
+ * prompt caching; the day changes once in 24 hours.
+ */
+export function todayLine(now: Date = new Date()): string {
+  const iso = now.toISOString().slice(0, 10);
+  const long = `${now.getUTCDate()} ${MONTHS[now.getUTCMonth()]} ${now.getUTCFullYear()}`;
+  return `Today's date is ${long} (${iso}, UTC). Work out "this year", "next spring" and any other relative date from it.`;
+}
+
+/**
+ * The messages with today's date added to the system prompt. It goes at the
+ * END of the system prompt, so the long fixed part before it stays the same
+ * from one day to the next. A call with no system message gets one.
+ */
+function withToday(messages: LLMMessage[]): LLMMessage[] {
+  const today = todayLine();
+  const at = messages.findIndex((m) => m.role === "system");
+  if (at === -1) return [{ role: "system", content: today }, ...messages];
+
+  const system = messages[at];
+  const content =
+    typeof system.content === "string"
+      ? `${system.content.trimEnd()}\n\n${today}`
+      : [...system.content, { type: "text" as const, text: today }];
+  return messages.map((m, i) => (i === at ? { ...m, content } : m));
+}
+
 type ModelReply = LLMResponse & { _durationMs: number; _reasoningTokens?: number; _searches?: number };
 
 /** Why a reply cannot be used as an answer, or null if it can. */
@@ -305,7 +343,8 @@ export async function callModel(
 
   const body: Record<string, unknown> = {
     model,
-    messages,
+    // Every model call is told today's date, here and nowhere else.
+    messages: withToday(messages),
     // Thinking counts against this too. See DEFAULT_MAX_TOKENS.
     max_tokens: maxTokens,
     provider: {
