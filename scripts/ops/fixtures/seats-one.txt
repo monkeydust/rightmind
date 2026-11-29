@@ -1,0 +1,5 @@
+[callModel] lab/model-a: empty reply (finish=stop). Retrying once.
+[callModel] lab/model-b: answer cut off at max_tokens
+ ✓ Ready in 412ms
+[callModel] lab/model-a: seat dropped (Risk Analyst, job cmi1aaaaaaaa0001): OpenRouter 502: upstream error
+[Job cmi1aaaaaaaa0001] ❌ SEAT DROPPED: Risk Analyst (lab/model-a) did not answer. The panel continues without it.
