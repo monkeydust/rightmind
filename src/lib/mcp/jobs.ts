@@ -1,0 +1,327 @@
+/**
+ * What the RightMind MCP tools do. No MCP types here: each function takes the
+ * authenticated caller and plain arguments, and returns a ToolResult that
+ * server.ts turns into an MCP reply.
+ *
+ * Nothing is kept in memory between calls except a per-user lock. Waits poll
+ * the database, so a job started by one call can be collected by another.
+ */
+
+import { prisma } from "@/lib/db";
+import { checkJobInput, createJob } from "@/lib/jobs/create-job";
+import { getAllStrategies } from "@/lib/strategies";
+import type { ModelTier } from "@/lib/types";
+import { reportAsMarkdown } from "./report";
+
+/** The client (Hermes) gives a tool call 120 seconds, so stop waiting well before that. */
+export const MAX_WAIT_SECONDS = 85;
+const POLL_INTERVAL_MS = 2_000;
+/** A repeat of the same request inside this window returns the first job. */
+const DUPLICATE_WINDOW_MS = 10 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+const DEFAULT_DAILY_LIMIT = 10;
+const FINISHED = new Set(["DONE", "FAILED", "CANCELLED"]);
+
+/**
+ * Measured Dragon runs: Consensus Board $0.06 (2026-07-30) and $0.32, Deep Dive
+ * $0.53 (both 2026-11-28), All Angles $0.53 (2026-07-30). Premium was 7 to 14
+ * times dearer on the two strategies run on both.
+ */
+const DRAGON_COST = "Roughly 7 to 14 times cheaper than premium. Measured runs cost $0.06 to $0.53.";
+
+export interface Caller {
+  id: string;
+  openRouterKey: string | null;
+}
+
+export interface ToolResult {
+  isError: boolean;
+  /** Facts about the call, for the first text block and the structured content. */
+  summary: Record<string, unknown>;
+  /** A finished job's report: model output, passed on as data with nothing added. */
+  report?: { markdown: string; structured?: unknown };
+}
+
+function toolError(errorType: string, message: string): ToolResult {
+  return { isError: true, summary: { status: "error", error_type: errorType, message } };
+}
+
+export function dailyJobLimit(): number {
+  const raw = process.env.MCP_DAILY_JOB_LIMIT;
+  const limit = raw === undefined || raw.trim() === "" ? NaN : Number(raw);
+  return Number.isInteger(limit) && limit >= 0 ? limit : DEFAULT_DAILY_LIMIT;
+}
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// One start_job at a time per user, so two identical calls arriving together
+// cannot both pass the duplicate check and start two paid jobs.
+const startQueue = new Map<string, Promise<unknown>>();
+async function oneAtATime<T>(userId: string, work: () => Promise<T>): Promise<T> {
+  const before = startQueue.get(userId) ?? Promise.resolve();
+  const run = before.then(work, work);
+  const settled = run.catch(() => undefined);
+  startQueue.set(userId, settled);
+  try {
+    return await run;
+  } finally {
+    if (startQueue.get(userId) === settled) startQueue.delete(userId);
+  }
+}
+
+// ─── Reading jobs ───────────────────────────────────────────────────────────
+
+const JOB_FIELDS = {
+  id: true,
+  strategyId: true,
+  modelTier: true,
+  status: true,
+  progress: true,
+  report: true,
+  error: true,
+  totalCostUsd: true,
+  createdAt: true,
+  completedAt: true,
+} as const;
+
+type JobRow = {
+  id: string;
+  strategyId: string;
+  modelTier: string;
+  status: string;
+  progress: string;
+  report: string | null;
+  error: string | null;
+  totalCostUsd: number;
+  createdAt: Date;
+  completedAt: Date | null;
+};
+
+/** The caller's own job, or null. Someone else's job is the same as no job. */
+function loadJob(userId: string, jobId: string): Promise<JobRow | null> {
+  return prisma.advisorJob.findFirst({ where: { id: jobId, userId }, select: JOB_FIELDS });
+}
+
+/** Polls until the job finishes or the time is up, and returns it as it then is. */
+async function waitForJob(userId: string, jobId: string, waitMs: number): Promise<JobRow | null> {
+  const deadline = Date.now() + waitMs;
+  for (;;) {
+    const job = await loadJob(userId, jobId);
+    const left = deadline - Date.now();
+    if (!job || FINISHED.has(job.status) || left <= 0) return job;
+    await sleep(Math.min(POLL_INTERVAL_MS, left));
+  }
+}
+
+function progressOf(raw: string) {
+  let parsed: { currentPhase?: unknown; steps?: unknown } = {};
+  try {
+    const value = JSON.parse(raw);
+    if (value && typeof value === "object" && !Array.isArray(value)) parsed = value;
+  } catch {
+    // not JSON: report no progress
+  }
+  const steps = Array.isArray(parsed.steps) ? parsed.steps : [];
+  return {
+    current_phase: typeof parsed.currentPhase === "string" ? parsed.currentPhase : null,
+    steps: steps.map((s: { agentRole?: unknown; status?: unknown }) => ({
+      agent_role: s?.agentRole ?? null,
+      status: s?.status ?? null,
+    })),
+  };
+}
+
+function describeJob(job: JobRow, note?: string): ToolResult {
+  const facts: Record<string, unknown> = {
+    job_id: job.id,
+    status: job.status,
+    strategy_id: job.strategyId,
+    tier: job.modelTier,
+    created_at: job.createdAt.toISOString(),
+    cost_usd: Number(job.totalCostUsd.toFixed(4)),
+    ...(note ? { note } : {}),
+  };
+
+  if (job.status === "DONE") {
+    return {
+      isError: false,
+      summary: { ...facts, completed_at: job.completedAt?.toISOString() ?? null },
+      report: reportAsMarkdown(job.report ?? ""),
+    };
+  }
+  if (job.status === "FAILED") {
+    return {
+      isError: true,
+      summary: {
+        ...facts,
+        error: job.error ?? "The job failed without recording why.",
+        message:
+          "This job failed and produced no report. The cost shown is what its model calls had spent. " +
+          "Starting the same request again within 10 minutes returns this failed job; after that it starts a new paid job.",
+      },
+    };
+  }
+  if (job.status === "CANCELLED") {
+    return { isError: false, summary: { ...facts, message: "This job was cancelled and has no report." } };
+  }
+  return {
+    isError: false,
+    summary: {
+      ...facts,
+      still_running: true,
+      progress: progressOf(job.progress),
+      message:
+        `The job is still running. Call rightmind_get_job with job_id "${job.id}" to wait for it. ` +
+        "That only waits for this job; it never starts or pays for another.",
+    },
+  };
+}
+
+// ─── Tools ──────────────────────────────────────────────────────────────────
+
+export function listStrategies(): ToolResult {
+  return {
+    isError: false,
+    summary: {
+      default_tier: "dragon",
+      strategies: getAllStrategies().map((s) => ({
+        id: s.id,
+        name: s.name,
+        description: s.description,
+        best_for: s.bestFor,
+        typical_time: s.estimatedLatency?.instant ?? null,
+        rough_cost: { premium: s.estimatedCost?.instant ?? null, dragon: DRAGON_COST },
+      })),
+    },
+  };
+}
+
+export async function startJob(
+  caller: Caller,
+  args: { strategy_id: string; challenge: string; tier: ModelTier; wait: boolean }
+): Promise<ToolResult> {
+  if (!caller.openRouterKey) {
+    return toolError(
+      "no_openrouter_key",
+      "This RightMind account has no OpenRouter API key, so it cannot run jobs. No job was started. " +
+        "The user must add a key in RightMind under Settings."
+    );
+  }
+
+  const checked = checkJobInput(args.strategy_id, args.challenge);
+  if (!checked.ok) {
+    if (checked.reason === "challenge_required") {
+      return toolError("invalid_input", "challenge is empty. No job was started. Pass the question or decision to analyse.");
+    }
+    const ids = getAllStrategies().map((s) => s.id).join(", ");
+    return toolError(
+      "unknown_strategy",
+      `"${args.strategy_id}" is not a strategy. No job was started. Use one of: ${ids}. ` +
+        "rightmind_list_strategies describes each one."
+    );
+  }
+  const { strategy, challenge } = checked;
+  const tier: ModelTier = args.tier === "premium" ? "premium" : "dragon";
+
+  type Started = { jobId: string; reused: boolean } | { limit: number; used: number };
+  const started = await oneAtATime(caller.id, async (): Promise<Started> => {
+    const now = Date.now();
+    const sameRequest = await prisma.advisorJob.findFirst({
+      where: {
+        userId: caller.id,
+        strategyId: strategy.id,
+        modelTier: tier,
+        challenge,
+        parentJobId: null,
+        OR: [
+          { status: { in: ["PENDING", "RUNNING"] } },
+          { createdAt: { gte: new Date(now - DUPLICATE_WINDOW_MS) } },
+        ],
+      },
+      orderBy: { createdAt: "desc" },
+      select: { id: true },
+    });
+    if (sameRequest) return { jobId: sameRequest.id, reused: true };
+
+    const limit = dailyJobLimit();
+    const used = await prisma.advisorJob.count({
+      where: { userId: caller.id, parentJobId: null, createdAt: { gte: new Date(now - DAY_MS) } },
+    });
+    if (used >= limit) return { limit, used };
+
+    const created = await createJob({
+      userId: caller.id,
+      strategyId: strategy.id,
+      challenge,
+      modelTier: tier,
+    });
+    if (!created.ok) throw new Error(`createJob rejected a checked request: ${created.reason}`);
+    return { jobId: created.jobId, reused: false };
+  });
+
+  if (!("jobId" in started)) {
+    return toolError(
+      "daily_limit_reached",
+      `This account has started ${started.used} jobs in the last 24 hours and the limit for jobs started ` +
+        `through MCP is ${started.limit}. No job was started and nothing was charged. Do not retry today; ` +
+        "tell the user. Finished jobs can still be read with rightmind_get_job and rightmind_list_jobs."
+    );
+  }
+
+  const job = await waitForJob(caller.id, started.jobId, args.wait ? MAX_WAIT_SECONDS * 1000 : 0);
+  if (!job) return toolError("job_not_found", `Job ${started.jobId} was started but can no longer be found.`);
+  return describeJob(
+    job,
+    started.reused
+      ? "An identical request was already made in the last 10 minutes or is still running. This is that job; no new job was started."
+      : undefined
+  );
+}
+
+export async function getJob(
+  caller: Caller,
+  args: { job_id: string; wait_seconds: number }
+): Promise<ToolResult> {
+  const seconds = Number.isFinite(args.wait_seconds) ? args.wait_seconds : MAX_WAIT_SECONDS;
+  const waitMs = Math.min(Math.max(seconds, 0), MAX_WAIT_SECONDS) * 1000;
+  const job = await waitForJob(caller.id, args.job_id, waitMs);
+  if (!job) {
+    return toolError(
+      "job_not_found",
+      `No job with id "${args.job_id}" belongs to this account. rightmind_list_jobs shows the account's recent jobs.`
+    );
+  }
+  return describeJob(job);
+}
+
+export async function listJobs(caller: Caller, args: { limit: number }): Promise<ToolResult> {
+  const limit = Math.min(Math.max(Math.trunc(args.limit) || 10, 1), 50);
+  const jobs = await prisma.advisorJob.findMany({
+    where: { userId: caller.id, parentJobId: null },
+    orderBy: { createdAt: "desc" },
+    take: limit,
+    select: {
+      id: true,
+      strategyId: true,
+      modelTier: true,
+      status: true,
+      createdAt: true,
+      totalCostUsd: true,
+      challenge: true,
+    },
+  });
+  return {
+    isError: false,
+    summary: {
+      jobs: jobs.map((j) => ({
+        job_id: j.id,
+        strategy_id: j.strategyId,
+        tier: j.modelTier,
+        status: j.status,
+        created_at: j.createdAt.toISOString(),
+        cost_usd: Number(j.totalCostUsd.toFixed(4)),
+        challenge: j.challenge.length > 100 ? `${j.challenge.slice(0, 100)}…` : j.challenge,
+      })),
+    },
+  };
+}
