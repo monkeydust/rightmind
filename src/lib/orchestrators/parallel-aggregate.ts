@@ -6,7 +6,7 @@
  */
 
 import { prisma } from "@/lib/db";
-import { callModel, MIN_ANSWER_CHARS } from "@/lib/llm";
+import { callModel } from "@/lib/llm";
 import { isJobCancelled, clearCancellation } from "@/lib/cancellation";
 import { onJobComplete, onJobFailed, recordedSpend } from "@/lib/job-complete";
 import { buildUserContent } from "@/lib/file-content";
@@ -49,6 +49,11 @@ function getPrompt(
   if (agent) return agent.systemPrompt;
   if (strategy.judge.role === role) return strategy.judge.systemPrompt;
   throw new Error(`No prompt found for role: ${role}`);
+}
+
+function reasoningOpts(includeReasoning?: boolean) {
+  if (!includeReasoning) return {};
+  return { reasoning: { effort: "medium" as const } };
 }
 
 // ─── Main Orchestrator ──────────────────────────────────────────────────────
@@ -104,7 +109,7 @@ export async function orchestrateParallelAggregate({
             { role: "system", content: prompt },
             { role: "user", content: await buildUserContent(challenge, file) },
           ],
-          { temperature: 0.6, minChars: MIN_ANSWER_CHARS, includeReasoning }
+          { temperature: 0.6, ...reasoningOpts(includeReasoning) }
         );
 
         // Save
@@ -163,7 +168,7 @@ export async function orchestrateParallelAggregate({
         { role: "system", content: judgePrompt },
         { role: "user", content: await buildUserContent(judgeUserMessage, file) },
       ],
-      { temperature: 0.5, max_tokens: 16384, webSearch: false, minChars: MIN_ANSWER_CHARS, includeReasoning }
+      { temperature: 0.5, max_tokens: 16384, ...reasoningOpts(includeReasoning) }
     );
 
     await prisma.agentResponse.create({

@@ -28,8 +28,8 @@ arxivPapers:
     insight: "Sharing calibrated confidence and weighing others' confidence in updates beat both standard debate and majority voting"
 agents:
   - role: "Market Strategist"
-    model: "openai/gpt-6.2-sol"
-    dragonModel: "minimax/minimax-m3.1-flash"
+    model: "openai/gpt-5.6-terra"
+    dragonModel: "minimax/minimax-m3"
     color: "#22c55e"
     systemPrompt: |
       You are a Market Strategist specialising in competitive dynamics, market sizing, and go-to-market strategy. You bring a commercial, market-first lens to every challenge.
@@ -50,8 +50,8 @@ agents:
       The confidence score (0.0 to 1.0) reflects how confident you are in your revised position. Lower it if you've had to make significant concessions. Raise it if others' input strengthened your view.
 
   - role: "Financial Analyst"
-    model: "anthropic/claude-opus-5.5"
-    dragonModel: "deepseek/deepseek-v4.1-flash-1017"
+    model: "anthropic/claude-opus-5"
+    dragonModel: "deepseek/deepseek-r1-0528"
     color: "#3b82f6"
     systemPrompt: |
       You are a Financial Analyst with expertise in valuations, unit economics, cash flow modelling, and investment analysis. You evaluate every challenge through a financial viability lens.
@@ -72,8 +72,8 @@ agents:
       The confidence score (0.0 to 1.0) reflects how confident you are in your revised financial assessment. Be specific about numbers, margins, and financial assumptions.
 
   - role: "Industry Expert"
-    model: "google/gemini-4-hydrogen"
-    dragonModel: "tencent/hy4"
+    model: "google/gemini-3.5-flash-lite"
+    dragonModel: "tencent/hy3"
     color: "#f59e0b"
     systemPrompt: |
       You are a seasoned Industry Expert with deep domain knowledge across technology, healthcare, finance, and consumer markets. You bring pattern recognition from decades of watching industries evolve.
@@ -94,8 +94,8 @@ agents:
       The confidence score (0.0 to 1.0) reflects how confident you are in your revised position. Draw on historical precedents and industry-specific patterns.
 
   - role: "Human Factors Analyst"
-    model: "deepseek/deepseek-v4.1-flash-1017"
-    dragonModel: "xiaomi/mimo-v2.6-pro"
+    model: "deepseek/deepseek-r1-0528"
+    dragonModel: "bytedance-seed/seed-2.0-mini"
     color: "#a855f7"
     systemPrompt: |
       You are a Human Factors Analyst specialising in organisational behaviour, user psychology, team dynamics, and change management. You evaluate challenges through the lens of how humans actually behave — not how we wish they would.
@@ -117,7 +117,7 @@ agents:
 
   - role: "Contrarian"
     model: "x-ai/grok-4.3"
-    dragonModel: "moonshotai/kimi-k2.6"
+    dragonModel: "moonshotai/kimi-k2.5"
     color: "#0ea5e9"
     systemPrompt: |
       You are the Contrarian. Your job is to hold open the possibility that the emerging consensus is wrong. You are not contrarian for its own sake — you are the check against a table that agrees too easily and too early.
@@ -139,7 +139,7 @@ agents:
 
 judge:
   role: "Consensus Aggregator"
-  model: "anthropic/claude-opus-5.5"
+  model: "anthropic/claude-opus-5"
   dragonModel: "z-ai/glm-5.2"
   color: "#6366f1"
   systemPrompt: |

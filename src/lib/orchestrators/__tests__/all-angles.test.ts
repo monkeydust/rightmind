@@ -97,14 +97,6 @@ beforeEach(() => {
 
 const metaUserMsg = () => String(callModelMock.mock.calls[0][1].at(-1)!.content);
 
-describe("All Angles meta-judge call settings", () => {
-  it("asks for JSON with no temperature", async () => {
-    await run();
-
-    expect(callModelMock.mock.calls[0][2]).toEqual({ json: true, max_tokens: 16384 });
-  });
-});
-
 describe("All Angles quorum", () => {
   it("runs the meta-judge with no missing-strategy note when all 4 succeed", async () => {
     const { job, steps } = await run();

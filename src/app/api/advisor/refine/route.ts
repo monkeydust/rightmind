@@ -11,7 +11,7 @@ import type { LLMMessage } from "@/lib/types";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/db";
 
-const MODEL = "google/gemini-3.5-flash-lite";
+const MODEL = "google/gemini-3.1-flash-lite";
 
 const QUESTIONS_SYSTEM = `You are a strategic challenge analyst. The user has given you a rough description of a problem they face. Your job is to generate 4-6 clarifying questions that will help turn their vague description into a rich, specific challenge statement.
 
@@ -78,7 +78,7 @@ function safeParseJSON(raw: string) {
 /** Call model and parse JSON, retrying once on failure */
 async function callAndParse(
   messages: LLMMessage[],
-  opts: { max_tokens: number; apiKey?: string }
+  opts: { temperature: number; max_tokens: number; apiKey?: string }
 ) {
   for (let attempt = 0; attempt < 2; attempt++) {
     const res = await callModel(MODEL, messages, {
@@ -121,7 +121,7 @@ export async function POST(request: Request) {
           { role: "system", content: QUESTIONS_SYSTEM },
           { role: "user", content: challenge.trim() },
         ],
-        { max_tokens: 3000, apiKey }
+        { temperature: 0.7, max_tokens: 3000, apiKey }
       );
       return Response.json(parsed);
 
@@ -145,7 +145,7 @@ export async function POST(request: Request) {
           { role: "system", content: SYNTHESISE_SYSTEM },
           { role: "user", content: userMsg },
         ],
-        { max_tokens: 3000, apiKey }
+        { temperature: 0.6, max_tokens: 3000, apiKey }
       );
       return Response.json(parsed);
 

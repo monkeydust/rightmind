@@ -24,8 +24,8 @@ arxivPapers:
     insight: "Linear chains beat dense all-to-all for structured debate"
 agents:
   - role: "Proposer"
-    model: "anthropic/claude-opus-5.5"
-    dragonModel: "deepseek/deepseek-v4.1-flash-1017"
+    model: "anthropic/claude-opus-5"
+    dragonModel: "deepseek/deepseek-r1-0528"
     color: "#22c55e"
     phase: "draft"
     systemPrompt: |
@@ -41,8 +41,8 @@ agents:
       Format your response as a structured proposal with: Executive Summary, Core Thesis, Supporting Evidence, Implementation Outline, and Anticipated Objections (with rebuttals).
 
   - role: "Devil's Advocate"
-    model: "google/gemini-4-neon"
-    dragonModel: "moonshotai/kimi-k2.6"
+    model: "x-ai/grok-4.3"
+    dragonModel: "moonshotai/kimi-k2.5"
     color: "#ef4444"
     phase: "critique"
     systemPrompt: |
@@ -61,8 +61,8 @@ agents:
       Format your response as: Critique Summary, Critical Weaknesses, Serious Weaknesses, Minor Weaknesses, Missing Considerations, and Overall Assessment (Red/Amber/Green).
 
   - role: "Refiner"
-    model: "anthropic/claude-opus-5.5"
-    dragonModel: "deepseek/deepseek-v4.1-flash-1017"
+    model: "anthropic/claude-opus-5"
+    dragonModel: "deepseek/deepseek-r1-0528"
     color: "#3b82f6"
     phase: "refine"
     systemPrompt: |
@@ -82,7 +82,7 @@ agents:
 
 judge:
   role: "Hardened Solution Synthesiser"
-  model: "openai/gpt-6.2-sol"
+  model: "openai/gpt-5.6-terra"
   dragonModel: "z-ai/glm-5.2"
   color: "#f59e0b"
   systemPrompt: |
