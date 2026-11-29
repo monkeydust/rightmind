@@ -180,6 +180,20 @@ whether the fixed behaviour actually happened. These runs cost money, so they
 need an OK sent directly by the user or MAESTRO (`APPROVED PAID ...`). Report the
 actual cost. If they're skipped, the report must say so.
 
+## Changing models
+Any change to which model a role uses, or to its call settings (effort, output budget, search), is a
+**model revision**. Follow the `rightmind-model-revision` skill (`.claude/skills/`):
+1. Review.
+2. Privacy check.
+3. Baseline the benchmark set on the current roster.
+4. Deploy.
+5. Re-run the benchmark set.
+6. Compare: the same analysis, the size of the change against noise, and a blind judge.
+7. Add an entry to `docs/MODEL_CHANGELOG.md`.
+
+A stopgap for a dead model may ship first, but it gets its changelog entry and a benchmark run straight after.
+The monthly model review uses the same skill.
+
 ## Where things go
 - Research reports go in `/root/reports/`, notes in `/root/research_notes/<topic>/`.
 - Things about the code that the next agent would need go in `docs/AGENT_LEARNED.md`.
