@@ -31,6 +31,36 @@ interface AgentResponseData {
   completionTokens: number;
   costUsd: number;
   durationMs: number;
+  /** Absent on responses fetched before these fields existed. */
+  sources?: { url: string; title: string }[];
+  attempts?: number;
+  cutShort?: boolean;
+}
+
+/**
+ * The pages this agent's web search returned. They are what it read, not proof
+ * of what it wrote. Titles and addresses come from outside, so they are shown
+ * as plain text and only web addresses become links.
+ */
+function SourceList({ sources }: { sources: { url: string; title: string }[] }) {
+  const links = sources.filter((s) => /^https?:\/\//i.test(s.url));
+  if (links.length === 0) return null;
+  return (
+    <div style={{ marginTop: 20, paddingTop: 12, borderTop: "1px solid var(--rule)" }}>
+      <div style={{ fontSize: 12, fontWeight: 600, color: "var(--charcoal)", marginBottom: 6 }}>
+        Pages this advisor read ({links.length})
+      </div>
+      <ol style={{ margin: 0, paddingLeft: 20, fontSize: 12, lineHeight: 1.5 }}>
+        {links.map((s) => (
+          <li key={s.url}>
+            <a href={s.url} target="_blank" rel="noopener noreferrer nofollow">
+              {s.title}
+            </a>
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
 }
 
 interface Props {
@@ -234,6 +264,14 @@ export function AgentInspector({ jobId, step, color, strategyId, onClose }: Prop
             {durationLabel && <span>⏱ {durationLabel}</span>}
             {matched.phase && <span style={{ textTransform: "uppercase" }}>{matched.phase}</span>}
             {matched.round > 1 && <span>Round {matched.round}</span>}
+            {(matched.attempts ?? 1) > 1 && (
+              <span title="The first reply was not a usable answer, so the call was made again.">Answered on attempt 2</span>
+            )}
+            {matched.cutShort && (
+              <span style={{ color: "var(--claret)" }} title="The answer reached its length limit and stops early.">
+                Cut short
+              </span>
+            )}
           </div>
         )}
 
@@ -267,11 +305,14 @@ export function AgentInspector({ jobId, step, color, strategyId, onClose }: Prop
           ) : tab === "reasoning" && matched.reasoning ? (
             <div className="flow-inspector__reasoning">{matched.reasoning}</div>
           ) : (
-            <div className="prose">
-              <ReactMarkdown remarkPlugins={[remarkGfm]}>
-                {matched.response || "_No response content._"}
-              </ReactMarkdown>
-            </div>
+            <>
+              <div className="prose">
+                <ReactMarkdown remarkPlugins={[remarkGfm]}>
+                  {matched.response || "_No response content._"}
+                </ReactMarkdown>
+              </div>
+              <SourceList sources={matched.sources ?? []} />
+            </>
           )}
         </div>
       </div>

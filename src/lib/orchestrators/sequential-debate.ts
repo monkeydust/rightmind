@@ -10,6 +10,7 @@
 
 import { prisma } from "@/lib/db";
 import { callModel, MIN_ANSWER_CHARS, DEBATE_MAX_TOKENS, JUDGE_MAX_TOKENS } from "@/lib/llm";
+import { RunLog } from "@/lib/run-log";
 import { isJobCancelled, clearCancellation } from "@/lib/cancellation";
 import { onJobComplete, onJobFailed, recordedSpend } from "@/lib/job-complete";
 import { buildUserContent } from "@/lib/file-content";
@@ -98,6 +99,8 @@ export async function orchestrateSequentialDebate({
 
   try {
     let totalCostUsd = 0;
+    // Sources, retries and cut-short answers of this job's calls.
+    const run = new RunLog();
     let totalTokens = 0;
 
     let proposalText = "";
@@ -151,6 +154,7 @@ export async function orchestrateSequentialDebate({
           completionTokens: proposerResponse.usage.completion_tokens,
           costUsd: proposerResponse.usage.costUsd,
           durationMs: proposerResponse._durationMs || 0,
+          ...run.record(proposerRole, round, proposerResponse),
         },
       });
 
@@ -198,6 +202,7 @@ export async function orchestrateSequentialDebate({
           completionTokens: criticResponse.usage.completion_tokens,
           costUsd: criticResponse.usage.costUsd,
           durationMs: criticResponse._durationMs || 0,
+          ...run.record(criticRole, round, criticResponse),
         },
       });
 
@@ -245,6 +250,7 @@ export async function orchestrateSequentialDebate({
           completionTokens: refinerResponse.usage.completion_tokens,
           costUsd: refinerResponse.usage.costUsd,
           durationMs: refinerResponse._durationMs || 0,
+          ...run.record(refinerRole, round, refinerResponse),
         },
       });
 
@@ -294,6 +300,7 @@ export async function orchestrateSequentialDebate({
         completionTokens: judgeResponse.usage.completion_tokens,
         costUsd: judgeResponse.usage.costUsd,
         durationMs: judgeResponse._durationMs || 0,
+        ...run.record(judgeRole, maxRounds, judgeResponse, { finalReport: true }),
       },
     });
 
@@ -308,7 +315,8 @@ export async function orchestrateSequentialDebate({
       where: { id: jobId },
       data: {
         status: "DONE",
-        report: judgeResponse.content,
+        // A cut-short answer anywhere in the run is stated at the end of the report.
+        report: run.withNotes(judgeResponse.content),
         completedAt: new Date(),
         totalCostUsd,
         totalTokens,

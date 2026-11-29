@@ -11,6 +11,7 @@
 
 import { prisma } from "@/lib/db";
 import { callModel, parseJSON, MIN_ANSWER_CHARS, JUDGE_MAX_TOKENS } from "@/lib/llm";
+import { RunLog } from "@/lib/run-log";
 import { isJobCancelled, clearCancellation } from "@/lib/cancellation";
 import { onJobComplete, onJobFailed, recordedSpend } from "@/lib/job-complete";
 import { buildUserContent } from "@/lib/file-content";
@@ -98,6 +99,8 @@ export async function orchestrateMultiRoundConsensus({
 
   try {
     let totalCostUsd = 0;
+    // Sources, retries and cut-short answers of this job's calls.
+    const run = new RunLog();
     let totalTokens = 0;
 
     // Track each agent's latest output per round
@@ -183,6 +186,7 @@ export async function orchestrateMultiRoundConsensus({
             completionTokens: response.usage.completion_tokens,
             costUsd: response.usage.costUsd,
             durationMs: response._durationMs || 0,
+            ...run.record(agent.role, round, response),
           },
         });
 
@@ -308,6 +312,7 @@ export async function orchestrateMultiRoundConsensus({
         completionTokens: judgeResponse.usage.completion_tokens,
         costUsd: judgeResponse.usage.costUsd,
         durationMs: judgeResponse._durationMs || 0,
+        ...run.record(judgeRole, roundsCompleted, judgeResponse, { finalReport: true }),
       },
     });
 
@@ -322,7 +327,8 @@ export async function orchestrateMultiRoundConsensus({
       where: { id: jobId },
       data: {
         status: "DONE",
-        report: judgeResponse.content,
+        // A cut-short answer anywhere in the run is stated at the end of the report.
+        report: run.withNotes(judgeResponse.content),
         completedAt: new Date(),
         totalCostUsd,
         totalTokens,

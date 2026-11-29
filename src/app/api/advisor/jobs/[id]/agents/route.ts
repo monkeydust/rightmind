@@ -2,7 +2,8 @@
  * GET /api/advisor/jobs/[id]/agents
  *
  * Returns agent responses for a job — the full text each agent produced plus
- * reasoning traces, cost and timing. Used by the flow visualizer's click-to-
+ * reasoning traces, cost and timing, the pages its web search returned, and
+ * whether the call was retried or its answer cut short. Used by the flow visualizer's click-to-
  * inspect panel.
  *
  * Optional query param:
@@ -12,6 +13,7 @@
  */
 
 import { prisma } from "@/lib/db";
+import { parseSources } from "@/lib/run-log";
 import { auth } from "@/auth";
 
 export async function GET(
@@ -58,6 +60,9 @@ export async function GET(
         completionTokens: true,
         costUsd: true,
         durationMs: true,
+        sources: true,
+        attempts: true,
+        finishReason: true,
       },
     });
 
@@ -73,6 +78,10 @@ export async function GET(
       completionTokens: r.completionTokens,
       costUsd: r.costUsd,
       durationMs: r.durationMs,
+      // Pages the model's search returned: web addresses and titles only.
+      sources: parseSources(r.sources),
+      attempts: r.attempts,
+      cutShort: r.finishReason === "length",
     }));
 
     if (roleParam) {

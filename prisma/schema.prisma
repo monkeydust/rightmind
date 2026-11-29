@@ -120,6 +120,9 @@ model AgentResponse {
   completionTokens Int      @default(0) // Output tokens
   costUsd          Float    @default(0) // Cost in USD for this call (from OpenRouter)
   durationMs       Int      @default(0) // How long the call took
+  sources          String?  // JSON array of { url, title }: pages the model's web search returned
+  attempts         Int      @default(1) // 2 when the first reply was not an answer and the call was retried
+  finishReason     String?  // OpenRouter's finish_reason; "length" means the answer was cut short
   createdAt        DateTime @default(now())
 }
 

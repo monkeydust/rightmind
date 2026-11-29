@@ -350,3 +350,84 @@ describe("callModel: every model is told today's date", () => {
     expect(bodies).toEqual([`P\n\n${LINE}`, `P\n\n${LINE}`]);
   });
 });
+
+describe("callModel: the pages a search returned, and how many attempts it took", () => {
+  const cite = (url: unknown, title?: unknown) => ({ type: "url_citation", url_citation: { url, title, content: "page text" } });
+  const reply = (content: string, finish_reason: string, annotations?: unknown) => ({
+    ok: true,
+    json: async () => ({ id: "g", model: "m", choices: [{ message: { content, annotations }, finish_reason }] }),
+  });
+  const ask = (options: Parameters<typeof callModel>[2] = {}) =>
+    callModel("lab/model", messages, { apiKey: "test-key", ...options });
+
+  it("keeps each page's address and title, once, in the order given, and none of the page text", async () => {
+    fetchMock.mockResolvedValue(
+      reply("An answer.", "stop", [
+        cite("https://www.gov.uk/wage-rates", "  Minimum wage\n rates  "),
+        cite("https://example.org/a", "A"),
+        cite("https://www.gov.uk/wage-rates", "Minimum wage rates, again"),
+        { type: "something_else" },
+        null,
+      ])
+    );
+
+    const result = await ask();
+
+    expect(result.sources).toEqual([
+      { url: "https://www.gov.uk/wage-rates", title: "Minimum wage rates" },
+      { url: "https://example.org/a", title: "A" },
+    ]);
+    expect(JSON.stringify(result.sources)).not.toContain("page text");
+  });
+
+  it("drops anything that is not a web address and uses the address when there is no title", async () => {
+    fetchMock.mockResolvedValue(
+      reply("An answer.", "stop", [
+        cite("javascript:alert(1)", "bad"),
+        cite("ftp://files.example/x", "bad"),
+        cite(42, "bad"),
+        cite("https://untitled.example/page"),
+        cite("https://long.example", "t".repeat(500)),
+      ])
+    );
+
+    const { sources } = await ask();
+
+    expect(sources!.map((s) => s.url)).toEqual(["https://untitled.example/page", "https://long.example"]);
+    expect(sources![0].title).toBe("https://untitled.example/page");
+    expect(sources![1].title).toHaveLength(200);
+  });
+
+  it("keeps at most 15 pages from one call", async () => {
+    const fifty = Array.from({ length: 50 }, (_, i) => cite(`https://example.org/${i}`, `Page ${i}`));
+    fetchMock.mockResolvedValue(reply("An answer.", "stop", fifty));
+
+    const { sources } = await ask();
+
+    expect(sources).toHaveLength(15);
+    expect(sources![14].url).toBe("https://example.org/14");
+  });
+
+  it("has no pages for a call that did not search", async () => {
+    fetchMock.mockResolvedValue(reply("An answer.", "stop"));
+
+    expect((await ask({ webSearch: false })).sources).toEqual([]);
+  });
+
+  it("reports one attempt for a first-time answer", async () => {
+    fetchMock.mockResolvedValue(reply("An answer.", "stop"));
+
+    expect((await ask()).attempts).toBe(1);
+  });
+
+  it("reports two attempts after a retry, with the pages of the reply that was kept", async () => {
+    fetchMock
+      .mockResolvedValueOnce(reply("", "length", [cite("https://first.example", "First attempt")]))
+      .mockResolvedValueOnce(reply("An answer.", "stop", [cite("https://second.example", "Second attempt")]));
+
+    const result = await ask();
+
+    expect(result.attempts).toBe(2);
+    expect(result.sources).toEqual([{ url: "https://second.example", title: "Second attempt" }]);
+  });
+});

@@ -5,7 +5,7 @@
  * All model calls go through this single function.
  */
 
-import type { LLMMessage, LLMResponse, ModelTier } from "./types";
+import type { LLMMessage, LLMResponse, ModelTier, Source } from "./types";
 
 const OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions";
 
@@ -221,6 +221,31 @@ function withToday(messages: LLMMessage[]): LLMMessage[] {
   return messages.map((m, i) => (i === at ? { ...m, content } : m));
 }
 
+/** Most pages kept from one call. One measured call returned 50. */
+export const MAX_SOURCES_PER_CALL = 15;
+const MAX_SOURCE_TITLE_CHARS = 200;
+
+/**
+ * The pages a search returned, from the `url_citation` annotations OpenRouter
+ * attaches to the message. The answer text itself usually carries no links.
+ * Web addresses only, each once, in the order given.
+ */
+function sourcesFrom(annotations: unknown): Source[] {
+  if (!Array.isArray(annotations)) return [];
+  const seen = new Set<string>();
+  const sources: Source[] = [];
+  for (const annotation of annotations) {
+    const citation = (annotation as { url_citation?: { url?: unknown; title?: unknown } } | null)?.url_citation;
+    const url = typeof citation?.url === "string" ? citation.url.trim() : "";
+    if (!/^https?:\/\//i.test(url) || seen.has(url)) continue;
+    seen.add(url);
+    const title = typeof citation?.title === "string" ? citation.title.replace(/\s+/g, " ").trim() : "";
+    sources.push({ url, title: (title || url).slice(0, MAX_SOURCE_TITLE_CHARS) });
+    if (sources.length === MAX_SOURCES_PER_CALL) break;
+  }
+  return sources;
+}
+
 type ModelReply = LLMResponse & { _durationMs: number; _reasoningTokens?: number; _searches?: number };
 
 /** Why a reply cannot be used as an answer, or null if it can. */
@@ -278,6 +303,7 @@ async function send(
     // Extract reasoning from the response (OpenRouter unified field)
     reasoning: choice?.message?.reasoning || undefined,
     finishReason: choice?.finish_reason || undefined,
+    sources: sourcesFrom(choice?.message?.annotations),
     usage: {
       prompt_tokens: data.usage?.prompt_tokens ?? 0,
       completion_tokens: data.usage?.completion_tokens ?? 0,
@@ -390,7 +416,7 @@ export async function callModel(
 
   const minChars = options?.minChars ?? 1;
   const first = await send(apiKey, model, body);
-  let reply = first;
+  let reply: ModelReply = { ...first, attempts: 1 };
   let roomUsed = maxTokens;
   const problem = noAnswer(first, minChars);
   console.log(`[callModel] ${model}: ${used(first, maxTokens)}`);
@@ -421,6 +447,7 @@ export async function callModel(
     // Both attempts were billed.
     reply = {
       ...second,
+      attempts: 2,
       usage: {
         prompt_tokens: first.usage.prompt_tokens + second.usage.prompt_tokens,
         completion_tokens: first.usage.completion_tokens + second.usage.completion_tokens,
