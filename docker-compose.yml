@@ -18,6 +18,9 @@ services:
       - RESEND_WEBHOOK_SECRET=${RESEND_WEBHOOK_SECRET:-}
       - ASSISTANT_EMAIL_FROM=${ASSISTANT_EMAIL_FROM:-}
       - ASSISTANT_EMAIL_REPLY_TO=${ASSISTANT_EMAIL_REPLY_TO:-}
+      # Jobs an account may start through MCP in any 24 hours: in total, and on the premium tier.
+      - MCP_DAILY_JOB_LIMIT=${MCP_DAILY_JOB_LIMIT:-10}
+      - MCP_DAILY_PREMIUM_LIMIT=${MCP_DAILY_PREMIUM_LIMIT:-3}
     volumes:
       - sqlite_data:/app/data
 

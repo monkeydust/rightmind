@@ -1,0 +1,2 @@
+ERROR anthropic/claude-opus-5.5          could not reach OpenRouter (fetch failed)
+14 models: 0 ok, 0 warn, 0 dead, 14 not checked

@@ -771,3 +771,14 @@ Rule: the largest answer measured in that kind of seat, plus half, doubled becau
 - **Every revision is logged in `docs/MODEL_CHANGELOG.md`**, newest first, including the ones that were rolled back. Read it before proposing a change: it records what each roster cost, what failed, and whether the advice on the benchmark moved.
 - **`benchmarks/`** holds the fixed, synthetic challenges that are run before and after each revision. A challenge file is never edited.
 - **`scripts/model-revision/`**: `privacy-check.mjs` (are these models served to us), `export-report.py` (one benchmark job's report, from a database backup; refuses any non-benchmark job), `call-tokens.py` (per-call numbers for sizing budgets), `blind-judge.mjs` (pairwise judging in both orders, capped at $2). The paid ones are capped in code and are run by RELEASE.
+
+---
+
+## 22. Scheduled checks (2026-11-29)
+
+`scripts/ops/` holds two cron jobs for the host; `scripts/ops/README.md` has the crontab lines and the checks to run after installing.
+
+- **`daily-model-check.sh`**, 06:00 UTC: runs `scripts/check-models.mjs` inside `rightmind_app_1`, appends one line to `/root/reports/model-check.log`, and emails the owner when a pinned model is dead ("No action taken"). Warnings are logged only. A check that cannot run emails from the third day.
+- **`monthly-model-review.sh`**, 07:00 UTC on the 1st: runs the monthly review headless with `claude -p`, with no shell tool and write access only to `/root/reports`, and emails its short answer. It recommends and changes nothing.
+- **`send-alert.mjs`** sends the email from inside the container with `AUTH_RESEND_KEY`. The recipient is `OPS_ALERT_EMAIL`, set in the crontab and never in the repository. With either blank, nothing is sent.
+- ⚠️ The app's Resend key is **`AUTH_RESEND_KEY`**. There is no `RESEND_API_KEY`: setting that name blank on a smoke container does nothing. A smoke container started with `docker run` has no key anyway, because only the variables passed with `-e` exist in it.
