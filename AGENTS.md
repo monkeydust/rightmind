@@ -125,6 +125,14 @@ then repeat step 5. For the code, `git revert` the release commit and push.
 - Assistant tables (`AssistantConversation`, `AssistantMessage`): once they hold rows,
   an image from before the email feature won't start. Follow the rollback steps in
   `/root/agents/rightmind/handoffs/RELEASE-email.md`.
+- The same hazard applies to the `AgentResponse` columns `sources`, `attempts` and `finishReason` (added 2026-11-29).
+  Any image from before them sees the columns as drift, `prisma db push` refuses to run, and the container
+  crash-loops. **A plain image rollback is not safe.**
+  - The **forward fix** is preferred: revert the code but **keep the three column lines in `schema.prisma`** (a plain `git revert` removes them and crash-loops the same way), then redeploy.
+  - Rolling back to the old image means dropping the columns first. That is destructive and needs the user.
+    The steps are in `/root/agents/rightmind/handoffs/RELEASE-O1-P1.md`.
+- General rule: **any schema change makes earlier images unsafe to roll back to.** Every schema release's
+  handoff must include a tested rollback proof.
 - Secrets are in `.env.prod`, not `.env`.
 - GitHub: `origin` is `git@github-rightmind:monkeydust/rightmind.git`. The host alias
   `github-rightmind` (in `~/.ssh/config`) uses the deploy key `~/.ssh/rightmind_deploy`,
@@ -167,7 +175,7 @@ you deploy, and a push that would lose data blocks startup, which means an outag
 - Only additive schema changes are allowed without the user's OK.
 - Before deploying, smoke-test against a **copy** of the latest prod backup, put in a
   throwaway file and deleted afterwards. Bind to 127.0.0.1 only. Use dummy AUTH_SECRET
-  and OPENROUTER keys and **no** RESEND key. Take the backup with nothing in flight, so
+  and OPENROUTER keys and **no** Resend key (the app reads `AUTH_RESEND_KEY`; a `docker run` container has only the variables passed with `-e`). Take the backup with nothing in flight, so
   the orphan sweep fires no webhooks.
 - Any code path that sends email must do nothing when its key is blank.
 
