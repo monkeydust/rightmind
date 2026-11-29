@@ -10,7 +10,7 @@
  */
 
 import { prisma } from "@/lib/db";
-import { callModel, parseJSON } from "@/lib/llm";
+import { callModel, parseJSON, MIN_ANSWER_CHARS, JUDGE_MAX_TOKENS } from "@/lib/llm";
 import { isJobCancelled, clearCancellation } from "@/lib/cancellation";
 import { onJobComplete, onJobFailed, recordedSpend } from "@/lib/job-complete";
 import { buildUserContent } from "@/lib/file-content";
@@ -60,11 +60,6 @@ function getPrompt(
   if (agent) return agent.systemPrompt;
   if (strategy.judge.role === role) return strategy.judge.systemPrompt;
   throw new Error(`No prompt found for role: ${role}`);
-}
-
-function reasoningOpts(includeReasoning?: boolean) {
-  if (!includeReasoning) return {};
-  return { reasoning: { effort: "medium" as const } };
 }
 
 // ─── Main Orchestrator ──────────────────────────────────────────────────────
@@ -167,8 +162,8 @@ export async function orchestrateMultiRoundConsensus({
           ],
           {
             temperature: 0.5,
-            ...(round > 1 ? { json: true } : {}),
-            ...reasoningOpts(includeReasoning),
+            ...(round > 1 ? { json: true } : { minChars: MIN_ANSWER_CHARS }),
+            includeReasoning,
           }
         );
 
@@ -295,7 +290,7 @@ export async function orchestrateMultiRoundConsensus({
         { role: "system", content: judgePrompt },
         { role: "user", content: await buildUserContent(judgeUserMsg, file) },
       ],
-      { temperature: 0.5, max_tokens: 16384, ...reasoningOpts(includeReasoning) }
+      { temperature: 0.5, max_tokens: JUDGE_MAX_TOKENS, webSearch: false, deep: true, minChars: MIN_ANSWER_CHARS, includeReasoning }
     );
 
     await prisma.agentResponse.create({

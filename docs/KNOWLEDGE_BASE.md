@@ -16,10 +16,10 @@ The premise is that a single LLM gives you a single, unchallenged perspective. R
 
 | Stage | What happens |
 |---|---|
-| **1. Refine** | A lightweight model (`google/gemini-3.1-flash-lite`) asks 4–6 clarifying questions, then synthesises a sharpened challenge, classifies the problem type, and auto-selects the best strategy ("Smart Refine"). |
+| **1. Refine** | A lightweight model (`google/gemini-3.5-flash-lite`) asks 4–6 clarifying questions, then synthesises a sharpened challenge, classifies the problem type, and auto-selects the best strategy ("Smart Refine"). |
 | **2. Analyse** | The challenge goes to a panel of agents on different models, executing one of five workflow topologies. Every non-JSON agent call has live web search enabled. |
 | **3. Synthesise** | A Judge agent reads everything the panel produced and writes the final markdown report — agreements, disagreements, verdict, next steps. |
-| **4. Follow up** | Threaded follow-up Q&A on `openai/gpt-5.6-terra`, replaying the full conversation history (challenge → report → every prior turn) on each turn. |
+| **4. Follow up** | Threaded follow-up Q&A on `google/gemini-4-hydrogen` (`deepseek/deepseek-v4.1-flash-1017` for a Dragon job), replaying the full conversation history (challenge → report → every prior turn) on each turn. |
 
 ---
 
@@ -62,17 +62,17 @@ Strategies are **data, not code**: Markdown files with YAML frontmatter in `src/
 
 ### Agent rosters (model diversity is the point)
 
-Refreshed 2026-07-30 — see §14 for the rationale and the previous roster.
+Refreshed 2026-11-28 — see §18 for the rationale. §14 and §15 describe the July rosters.
 
-**Consensus Board** — Risk Analyst `claude-opus-5` · Growth Strategist `gpt-5.6-terra` · Operations Manager `gemini-3.5-flash-lite` · Technical Feasibility Assessor `deepseek-r1-0528` · Second-Order Effects Analyst `grok-4.3` → Judge: Chief Executive Synthesiser `claude-opus-5`
+**Consensus Board** — Risk Analyst `claude-opus-5.5` · Growth Strategist `gpt-6.2-sol` · Operations Manager `gemini-4-hydrogen` · Technical Feasibility Assessor `deepseek-v4.1-flash-1017` · Second-Order Effects Analyst `grok-4.3` → Judge: Chief Executive Synthesiser `claude-opus-5.5`
 
-**Deep Dive** — Manager `gpt-5.6-terra` (phase `plan`) · Specialist Worker `gemini-3.5-flash-lite` (phase `execute`) → Judge: Manager — Final Review `gpt-5.6-terra`
+**Deep Dive** — Manager `gpt-6.2-sol` (phase `plan`) · Specialist Worker `gemini-4-hydrogen` (phase `execute`) → Judge: Manager — Final Review `gpt-6.2-sol`
 
-**Stress Tester** — Proposer `claude-opus-5` (`draft`) · Devil's Advocate `grok-4.3` (`critique`) · Refiner `claude-opus-5` (`refine`) → Judge: Hardened Solution Synthesiser `gpt-5.6-terra`
+**Stress Tester** — Proposer `claude-opus-5.5` (`draft`) · Devil's Advocate `gemini-4-neon` (`critique`) · Refiner `claude-opus-5.5` (`refine`) → Judge: Hardened Solution Synthesiser `gpt-6.2-sol`
 
-**Round Table** — Market Strategist `gpt-5.6-terra` · Financial Analyst `claude-opus-5` · Industry Expert `gemini-3.5-flash-lite` · Human Factors Analyst `deepseek-r1-0528` · Contrarian `grok-4.3` → Judge: Consensus Aggregator `claude-opus-5`
+**Round Table** — Market Strategist `gpt-6.2-sol` · Financial Analyst `claude-opus-5.5` · Industry Expert `gemini-4-hydrogen` · Human Factors Analyst `deepseek-v4.1-flash-1017` · Contrarian `grok-4.3` → Judge: Consensus Aggregator `claude-opus-5.5`
 
-**All Angles** — no own agents; Meta-Judge `claude-opus-5`
+**All Angles** — no own agents; Meta-Judge `claude-opus-5.5`
 
 ---
 
@@ -86,7 +86,7 @@ async function orchestrateX({
 }): Promise<void>
 ```
 
-They are **fire-and-forget** — never awaited by the route, errors swallowed into DB status. Shared private helpers are *duplicated* in each file (not imported): `updateProgress()`, `getPrompt()`, `getModel()`, `reasoningOpts()`.
+They are **fire-and-forget** — never awaited by the route, errors swallowed into DB status. Shared private helpers are *duplicated* in each file (not imported): `updateProgress()`, `getPrompt()`, `getModel()`.
 
 ### 4.1 Consensus Board — `parallel-aggregate.ts`
 Phase `analyse`: one `Promise.all` over 5 agents (temp 0.6). Phase `synthesise`: 1 judge call (temp 0.5, `max_tokens: 16384`) receiving `# Original Challenge` + each agent's output under `## {role}`. No JSON intermediates. Report = raw judge markdown.
@@ -161,14 +161,15 @@ JSON.stringify({ _type: "all-angles", childJobIds, metaSynthesis: {...} })
 |---|---|---|---|---|---|
 | Parallelism | 1 × `Promise.all` | 1 × `Promise.all` | none | per round | over 4 children |
 | `json: true` | never | manager only | never | rounds ≥2 | meta-judge only |
-| Judge temp / max_tokens | 0.5 / 16384 | 0.5 / 16384 | 0.5 / 16384 | 0.5 / 16384 | 0.4 / 16384 |
+| Judge temp / max_tokens | 0.5 / 16384 | 0.5 / 16384 | 0.5 / 16384 | 0.5 / 16384 | none (JSON) / 16384 |
+| Judge web search | off | off | off | off | off (JSON) |
 | Cancel checks | 1 | 2 | per round + 1 | per round + 1 | 2 |
 | Report format | markdown | markdown | markdown | markdown | JSON envelope |
 | Calls `onJobFailed` | ❌ **no** | ✅ | ❌ **no** | ✅ | ✅ |
 
 **Drift prevention** — the original challenge is re-injected under an explicit `# Original Challenge` header at the top of nearly every downstream prompt. Exceptions: round-1 openers (which *are* the challenge) and Deep Dive workers (deliberate isolation).
 
-**Reasoning traces** — only attached when `includeReasoning` is set; effort `"medium"` everywhere except the All Angles Meta-Judge (`"high"`). Persisted to `AgentResponse.reasoning`.
+**Reasoning** — `callModel()` sends each pinned model a fixed effort from `MODEL_EFFORT` in `llm.ts` (§6). `includeReasoning` no longer changes how hard a model thinks; it decides only whether the trace is returned (`exclude`) and persisted to `AgentResponse.reasoning`.
 
 ---
 
@@ -204,10 +205,14 @@ JSON.stringify({ _type: "all-angles", childJobIds, metaSynthesis: {...} })
 
 - Endpoint `https://openrouter.ai/api/v1/chat/completions`; headers `HTTP-Referer: https://rightmind.app`, `X-Title: RightMind Advisory Platform`.
 - **Privacy:** `provider: { data_collection: "deny" }` on every request.
-- Defaults: `temperature 0.7`, `max_tokens 4096`.
+- Defaults: `temperature 0.7`, `max_tokens 16384` (`DEFAULT_MAX_TOKENS`). Stress Tester proposer and refiner pass 20,480; Deep Dive workers, judges and the Meta-Judge pass 32,768. DeepSeek V4.1 Flash gets at least 24,576 on any call that asks for the default or more (`MODEL_MIN_TOKENS`). Sizing: §20.
+- **JSON calls** add `provider.require_parameters: true` and send no `temperature`. OpenRouter then routes only to endpoints that list every parameter in the request, and no Anthropic or OpenAI endpoint lists `temperature`. What a JSON call sends is `JSON_CALL_PARAMS` in `scripts/check-models.mjs`; a test keeps the two in step.
+- **Thinking effort** comes from `MODEL_EFFORT`, one entry per pinned model: `normal`, `least` and, for models that sit on a judge seat, `deep`. Normal is `medium` for the premium thinking models and for MiniMax M3.1 Flash, `low` for DeepSeek V4.1 Flash and Grok 4.3, `none` for Hy4 (§19) and `high` for GLM-5.2. Judges and the Meta-Judge pass `deep: true`, which sends `high` to Fable 5.2, Opus 5.5, Neon and Astra. Least is the lowest level the model accepts, used for the retry below. `null` means the model offers no levels (Kimi K2.6, MiMo V2.6 Pro) and no `reasoning` field is sent. A test fails if a pinned model has no entry. Unless `includeReasoning` is set, `exclude: true` goes with it.
 - **JSON mode and web search are mutually exclusive on OpenRouter.** Web search (`tools: [{ type: "openrouter:web_search" }]`) is **on by default** for non-JSON calls.
 - **PDF parsing:** when any message contains a `file` part, adds `plugins: [{ id: "file-parser", pdf: { engine: "cloudflare-ai" } }]` — Cloudflare AI is free, avoiding Mistral OCR costs.
-- Returns `{ id, model, content, reasoning, usage: { …, costUsd }, _durationMs }`. Cost comes straight from OpenRouter's `usage.cost`.
+- Returns `{ id, model, content, reasoning, finishReason, usage: { …, costUsd }, _durationMs }`. Cost comes straight from OpenRouter's `usage.cost`.
+- **A reply must be an answer.** `callModel()` reads `finish_reason`. A reply that is empty, ends on `tool_calls`, `error` or `content_filter`, or is shorter than the caller's `minChars`, is retried once; a second failure throws, and the job fails with the model named. When the first reply ran out of room (`length`) the retry doubles `max_tokens`, up to 65,536, and drops to the model's least thinking. Agents, workers and judges pass `MIN_ANSWER_CHARS` (1,500); JSON calls and follow-ups pass nothing. A long answer cut off at `max_tokens` is kept, with a `[callModel]` warning in the log. See §19 for why.
+- **Every reply is logged**: `[callModel] <model>: N output tokens, thinking N, searches N, max_tokens N, N chars, finish_reason "…"`, and a second line starting `retry:` when there was one. The database stores output tokens but not how many were thinking, so budgets are sized from these lines.
 
 **`parseJSON<T>()` — hardened three-pass recovery:**
 1. Strip ```` ```json ```` fences, try parse.
@@ -217,8 +222,8 @@ JSON.stringify({ _type: "all-angles", childJobIds, metaSynthesis: {...} })
 **`FILE_MODEL_SWAPS`** — when a file is attached, text-only models are swapped for vision-capable ones:
 ```ts
 {
-  premium: { "deepseek/deepseek-r1-0528": "google/gemini-3.1-pro-preview" },
-  dragon: { "deepseek/deepseek-r1-0528": "minimax/minimax-m3", /* hy3, glm-5.2 likewise */ },
+  premium: {},  // every premium pin reads images
+  dragon: { "z-ai/glm-5.2": "minimax/minimax-m3.1-flash" },
 }
 ```
 Applied via `resolveModel(model, hasFile, tier)`. ⚠️ `AgentResponse.agentModel` records the **unresolved** configured model, not the swapped one.
@@ -291,7 +296,7 @@ No SSE, follow-up, PDF, cancel or delete under `/v1`.
 - ⚠️ No heartbeat frame, no max duration, and `CANCELLED` isn't terminal — a cancelled job's stream polls until the client closes it.
 
 ### 7.6 Refine (Smart Refine)
-Model **`google/gemini-3.1-flash-lite`**, two steps:
+Model **`google/gemini-3.5-flash-lite`**, two steps:
 - `"questions"` — 4–6 clarifying questions, types `multi | yesno | scale`, with pre-defined options.
 - `"synthesise"` — returns `{ refined, category, recommended_strategy, rationale }`. Newly-inferred detail is wrapped in `[[double brackets]]` so the UI can highlight it.
 
@@ -307,7 +312,7 @@ Model **`google/gemini-3.1-flash-lite`**, two steps:
 `callAndParse()` retries once on parse failure.
 
 ### 7.7 Follow-ups
-Model **`openai/gpt-5.6-terra`**, temp 0.5, `max_tokens: 16384`. Message array replays the entire history every turn:
+Model **`google/gemini-4-hydrogen`**, or **`deepseek/deepseek-v4.1-flash-1017`** when the job ran on Dragon (`AdvisorJob.modelTier`); temp 0.5, `max_tokens: 16384`. Message array replays the entire history every turn:
 `system` → `user: challenge` → `assistant: report` → each prior `{user prompt, assistant response}` → new prompt. **Nothing is summarised or truncated.**
 
 ⚠️ Attachment handling here is weaker than the main pipeline: PDFs/text are base64-decoded as UTF-8 (mojibake for real binary PDFs), and images become a `[Attached image: name]` placeholder only.
@@ -608,9 +613,149 @@ Historical rows were backfilled (own sums, then + children for All Angles parent
 
 ## 17. `deepseek/deepseek-r1` removed from OpenRouter — stopgap (2026-11-28)
 
+Superseded the same day by §18; kept for the record.
+
 `GET /api/v1/models/deepseek/deepseek-r1/endpoints` returned `"endpoints": []` on 2026-11-28, and the ID is gone from `/api/v1/models`. Both premium pins (Consensus Board Technical Feasibility Assessor, Round Table Human Factors Analyst) now use `deepseek/deepseek-r1-0528`, the same lab's later R1.
 
 - **Why it mattered:** agents run under `Promise.all` with no per-agent catch, so one unserved model fails the whole job. With a file attached the role was swapped to Gemini, which hid the problem.
 - **`FILE_MODEL_SWAPS` is now keyed by tier**, because `deepseek-r1-0528` is pinned in both rosters: premium still swaps to `google/gemini-3.1-pro-preview`, Dragon to `minimax/minimax-m3`.
 - **This is a stopgap, not a model choice.** §14–15 above describe the roster as it was on 2026-07-30.
-- **`npm run check:models`** (`scripts/check-models.mjs`) now checks every pinned ID against `/api/v1/models/{id}/endpoints`: free, no key, no completion call. It reads the IDs from the strategy frontmatter, `FILE_MODEL_SWAPS` and the `callModel()` constants in the routes. Exit 0 ok, 1 dead ID, 2 warnings only (single provider, or JSON needed and unsupported), 3 could not check. Nothing runs it automatically yet. With no Node on the host: `docker run --rm -v "$PWD":/app:ro -w /app node:20-bookworm node scripts/check-models.mjs`.
+- **`npm run check:models`** (`scripts/check-models.mjs`) now checks every pinned ID against `/api/v1/models/{id}/endpoints`: free, no key, no completion call. It reads the IDs from the strategy frontmatter, `FILE_MODEL_SWAPS` and the `callModel()` constants in the routes. Exit 0 ok, 1 dead ID (since §18 this includes an ID with no endpoint able to serve its JSON calls), 2 warnings only (single provider), 3 could not check. Nothing runs it automatically yet. With no Node on the host: `docker run --rm -v "$PWD":/app:ro -w /app node:20-bookworm node scripts/check-models.mjs`.
+
+---
+
+## 18. Model roster refresh — 2026-11-28
+
+Supersedes the rosters in §14 and §15. The evidence for each swap is in `/root/reports/rightmind-model-review.md` (prices, providers and parameter support measured from OpenRouter's public API on 2026-11-28; quality from public benchmarks). **No model was run on a RightMind prompt before this change.** Every swap below is unproven until a paid run.
+
+### Premium
+
+| Was | Now | Roles |
+|---|---|---|
+| `anthropic/claude-opus-5` | `anthropic/claude-opus-5.5` | 7: Risk Analyst, Proposer, Refiner, Financial Analyst, judges of Consensus Board and Round Table, Meta-Judge |
+| `openai/gpt-5.6-terra` | `openai/gpt-6.2-sol` | 5: Growth Strategist, Market Strategist, Deep Dive Manager, judges of Deep Dive and Stress Tester |
+| `google/gemini-3.5-flash-lite` | `google/gemini-4-hydrogen` | 3: Operations Manager, Specialist Worker, Industry Expert |
+| `deepseek/deepseek-r1-0528` | `deepseek/deepseek-v4.1-flash-1017` | 2: Technical Feasibility Assessor, Human Factors Analyst |
+| `x-ai/grok-4.3` | `google/gemini-4-neon` | 1: Stress Tester Devil's Advocate. Grok stays on Consensus Board and Round Table |
+| `google/gemini-3.1-flash-lite` | `google/gemini-3.5-flash-lite` | Refine (3 routes) |
+| `openai/gpt-5.6-terra` | `google/gemini-4-hydrogen` | Follow-up |
+
+### Dragon
+
+| Was | Now | Roles |
+|---|---|---|
+| `deepseek/deepseek-r1-0528` | `deepseek/deepseek-v4.1-flash-1017` | 4: Risk Analyst, Proposer, Refiner, Financial Analyst |
+| `minimax/minimax-m3` | `minimax/minimax-m3.1-flash` | 3: Growth Strategist, Deep Dive Manager, Market Strategist; also the file swap for GLM-5.2 |
+| `tencent/hy3` | `tencent/hy4`, thinking off | 3: Operations Manager, Specialist Worker, Industry Expert. With thinking on, neither model answered; see §19 |
+| `bytedance-seed/seed-2.0-mini` | `xiaomi/mimo-v2.6-pro` | 2: Technical Feasibility Assessor, Human Factors Analyst |
+| `moonshotai/kimi-k2.5` | `moonshotai/kimi-k2.6` | 3: Second-Order Effects Analyst, Devil's Advocate, Contrarian |
+| `z-ai/glm-5.2` | unchanged | all judges and the Meta-Judge |
+| (premium model) | `deepseek/deepseek-v4.1-flash-1017` | Follow-up on a Dragon job, which used to run on the premium model |
+
+### Call settings changed with it
+
+- **Judges do not search the web** (`webSearch: false` in the four judge calls). The July judge read 57,580 input tokens for about 17,100 tokens of panel text and took 366 of the job's 503 seconds (§14).
+- **JSON calls require JSON support** (`provider.require_parameters: true`) and send no `temperature`; see §6.
+- **Thinking effort is explicit**, per model; see §6. Every model is sent the default it had on 2026-11-28, with two exceptions. Hy4 runs with thinking off (§19). MiniMax M3.1 Flash is sent `high` (about 80% of `max_tokens`): its default is `max`, which OpenRouter sizes at about 95%.
+- **`includeReasoning` now only controls whether traces are returned.** Before, it raised or lowered effort to `medium`, and models that think by default returned traces whether or not it was set.
+- **File swap:** every pin except GLM-5.2 reads images, so the premium swap is empty and Dragon swaps only GLM-5.2.
+
+### Not measured
+
+- Cost, latency and output quality of every swapped role. The estimates on the strategy page and the measured figures in §14–15 are from the July rosters.
+- Whether each model's effort leaves enough of the 8,192-token budget for a full answer. Opus 5 managed at `high` in July; the others are untested.
+- Whether each new model's providers pass `data_collection: "deny"`.
+
+---
+
+## 19. Thinking that uses up the answer's room (2026-11-28)
+
+The first deploy of §18 was rolled back after nine minutes. In a Dragon Deep Dive (job `e4ab1735`) all five `tencent/hy4` workers returned 85 to 319 characters: the sentence a model writes before it searches. The job still ended `DONE`, and the judge wrote a report on top of nothing.
+
+### Cause, measured
+
+Seven direct calls with the worker prompt, web search on and a made-up financial-modelling sub-task. Raw responses: `/root/agents/rightmind/handoffs/repro-out/`. Total cost $0.69.
+
+| Model | Thinking sent | `max_tokens` | `finish_reason` | Answer | Thinking / all output tokens | Searches | Cost | Time |
+|---|---|---|---|---|---|---|---|---|
+| hy4 | high (as deployed) | 8,192 | length | 0 chars | 11,355 / 12,063 | 16 | $0.133 | 142 s |
+| hy4 | nothing sent | 8,192 | length | 0 chars | 8,192 / 8,192 | 0 | $0.021 | 68 s |
+| hy4 | high | 32,768 | length | 441 chars | 40,062 / 40,932 | 17 | $0.137 | 469 s |
+| hy4 | low | 8,192 | length | 0 chars | 12,683 / 13,352 | 18 | $0.138 | 144 s |
+| hy4 | high, trace returned | 8,192 | length | 0 chars | 17,598 / 18,302 | 17 | $0.111 | 220 s |
+| hy4 | **none** | 8,192 | length | **22,815 chars** | 0 / 8,819 | 16 | $0.095 | 105 s |
+| hy3 | nothing sent (production today) | 8,192 | length | 333 chars | 13,034 / 13,343 | 7 | $0.056 | 86 s |
+
+- With thinking on, both Tencent models think until `max_tokens` is gone. The level makes no difference, and four times the room bought four times the thinking.
+- What comes back is only the text written between searches. `callModel` accepted any non-empty content, so a preamble was stored as an answer. Only an empty reply raised an error.
+- With thinking off, hy4 wrote the full deliverable and was cut off near its end at 8,192 tokens.
+- **`tencent/hy3`, which production ran before this, fails the same way on this task.** In July its workers returned 14,000 to 15,000 characters on other sub-tasks, so it depends on the task.
+
+### What changed
+
+- `callModel` reads `finish_reason` and refuses a reply that is not an answer (§6). This covers every model and role.
+- The three Tencent seats run `tencent/hy4` with thinking off, the only setting that answered.
+- Deep Dive workers get 16,384 tokens.
+- The retry after running out of room uses the model's least thinking as well as more room, because more room alone did not help.
+
+### Other seats
+
+Output tokens and answer length from the Dragon Consensus Board run of the same evening (job `16ea0e61`, thinking levels as in §18):
+
+| Role | Model | Output tokens | Answer |
+|---|---|---|---|
+| Growth Strategist | `minimax-m3.1-flash` | 9,028 | 2,914 chars |
+| Risk Analyst | `deepseek-v4.1-flash-1017` | 10,136 | 4,049 chars |
+| Operations Manager | `hy4`, thinking high | 10,495 | 7,390 chars |
+| Technical Feasibility | `mimo-v2.6-pro` | 6,079 | 7,549 chars |
+| Second-Order Effects | `kimi-k2.6` | 6,021 | 9,016 chars |
+
+MiniMax M3.1 Flash and DeepSeek V4.1 Flash produced more than 8,192 output tokens for a short answer, the same shape as the failure. Their `finish_reason` was not recorded, so whether they were cut off is not known. From now on a cut-off answer is logged (`[callModel] … answer cut off at max_tokens`).
+
+Not applied, and worth a measured test: more room for every agent that searches, and a cap on searches per call. The hy4 calls that searched made 16 to 18 searches each, and search fees were half or more of each call's cost.
+
+---
+
+## 20. Quality-first premium roster and output budgets (2026-11-29)
+
+Supersedes the premium table in §18. Evidence: `/root/reports/rightmind-model-review-2.md` (H2). The user asked for the strongest models; the Dragon roster is unchanged.
+
+### Premium roster
+
+| Strategy | Agents | Judge |
+|---|---|---|
+| Consensus Board | Opus 5.5, GPT-6.2 Sol, Gemini 4 Hydrogen, DeepSeek V4.1 Flash, Grok 4.3 (unchanged) | `google/gemini-4-neon` (was Opus 5.5) |
+| Deep Dive | Manager `openai/gpt-6.2-astra` (was Sol); workers `google/gemini-4-neon` (was Hydrogen) | `anthropic/claude-opus-5.5` (was Sol) |
+| Stress Tester | Proposer and Refiner `anthropic/claude-fable-5.2` (was Opus 5.5); Devil's Advocate Neon (unchanged) | `openai/gpt-6.2-astra` (was Sol) |
+| Round Table | unchanged | `google/gemini-4-neon` (was Opus 5.5) |
+| All Angles | | Meta-Judge `anthropic/claude-fable-5.2` (was Opus 5.5) |
+| Follow-up | `google/gemini-4-neon` (was Hydrogen); Dragon unchanged | |
+
+- No judge is the same model as a panellist any more. On Consensus Board and Round Table the judge (Neon) still shares a lab with one panellist (Hydrogen). All three frontier labs sit on those panels, so only a change to the panel removes that.
+- **Neither Fable 5.2 nor Neon had been run on a RightMind prompt when this was written.** Premium Stress Tester, Round Table, Deep Dive and All Angles have never been measured on any recent roster.
+
+### Why the budgets changed
+
+The second deploy of §18 (2026-11-28 23:52Z) fixed Deep Dive and every job ended `DONE`, but it was rolled back on 2026-11-29 09:20Z. In one Dragon All Angles, DeepSeek V4.1 Flash needed the retry three times and Kimi K2.6 twice, and answers from Opus 5.5, DeepSeek and MiniMax were cut off at 8,192 tokens. Per-call numbers: `/root/agents/rightmind/handoffs/RESEARCH-H-swaps-3-tokens.tsv`.
+
+- **`max_tokens` applies to each step of a search, and usage is the sum of the steps.** Stored output tokens above `max_tokens` are normal on a call that searched (24,510 for one MiniMax call at 8,192).
+- **OpenRouter sizes thinking as a share of `max_tokens`**: high about 80%, medium 50%, low 20%. More room therefore allows more thinking, and at high an 8,192-token call guarantees the answer only 1,638 tokens.
+- **DeepSeek V4.1 Flash at high, 8,192:** of 11 calls, 4 answered in full, 4 were cut off and 3 returned almost nothing. On the retry, with thinking off, it answered 3 of 3.
+- **Kimi K2.6** has no effort levels but does not fill its room: on retries at 16,384 it used 10,113 and 6,945 tokens.
+- **MiniMax M3.1 Flash under search** is the least predictable seat: cut off, cut off again on the retry at 1,771 characters, and once 24,510 tokens for a full answer.
+
+### The budgets
+
+Rule: the largest answer measured in that kind of seat, plus half, doubled because `normal` effort may give half the room to thinking.
+
+| Seat | `max_tokens` | Effort | Largest answer measured |
+|---|---|---|---|
+| Panel analyses, Round Table rounds, Devil's Advocate, Deep Dive manager, follow-up | 16,384 | normal | about 4,800 tokens |
+| Stress Tester proposer and refiner | 20,480 | normal | about 5,700 tokens |
+| Deep Dive workers | 32,768 | normal | 13,927 tokens (Hy4) |
+| Judges and the Meta-Judge | 32,768 | deep | 7,980 tokens |
+| Any DeepSeek V4.1 Flash call at the default or above | at least 24,576 | low | 7,658 tokens |
+
+- A call is billed for the tokens it produces, not for its room. A model that fills its thinking share is the cost risk: for a Fable seat at medium and 20,480 tokens that is up to $0.41 per search step.
+- Not applied: high effort on the Hydrogen and Sol panel seats (41.1 → 51.0 and 52.4 → 54.8 on the Artificial Analysis index). A search seat at high needs about 30,000 tokens to be safe. Raise it where the log lines show room.
+- Not applied: a cap on searches per call (`max_uses` on the web search tool). Searches drive input tokens: 99,355 for the Opus 5.5 Risk Analyst, $0.61 of a $1.00 job.

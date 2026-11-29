@@ -91,8 +91,8 @@ src/
 ## Key design decisions
 
 ### Models & providers
-- Strategies pin **specific models per agent role** (e.g. Risk Analyst = `anthropic/claude-opus-5`, Growth Strategist = `openai/gpt-5.6-terra`). Architectural diversity is the whole point — heterogeneous models surface blind spots a single model can't.
-- **File model swap**: when a file is attached, text-only models get swapped to a vision-capable equivalent (e.g. DeepSeek R1 → `google/gemini-3.1-pro-preview`). See `FILE_MODEL_SWAPS` in `llm.ts`.
+- Strategies pin **specific models per agent role** (e.g. Risk Analyst = `anthropic/claude-opus-5.5`, Growth Strategist = `openai/gpt-6.2-sol`). Architectural diversity is the whole point — heterogeneous models surface blind spots a single model can't.
+- **File model swap**: when a file is attached, text-only models get swapped to a vision-capable equivalent (today only the Dragon judge: `z-ai/glm-5.2` → `minimax/minimax-m3.1-flash`). See `FILE_MODEL_SWAPS` in `llm.ts`.
 - **PDF parsing** uses OpenRouter's `file-parser` plugin with Cloudflare-AI engine (chosen to avoid Mistral OCR costs).
 - **Privacy**: requests set `provider.data_collection: "deny"`.
 - **JSON mode and web search are mutually exclusive** on OpenRouter — JSON mode disables web search. Web search is ON by default for non-JSON calls.

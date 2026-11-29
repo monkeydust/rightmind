@@ -86,7 +86,7 @@ function small() {
 
 const endpoint = (provider: string, json = true) => ({
   provider_name: provider,
-  supported_parameters: json ? ["response_format", "tools"] : ["tools"],
+  supported_parameters: [...(json ? ["response_format"] : []), "max_tokens", "reasoning", "tools"],
 });
 
 const reply = (endpoints: unknown[]) =>
@@ -141,6 +141,30 @@ describe("collectModelIds", () => {
     ]);
   });
 
+  it("reads every constant inside a tier-aware call", () => {
+    const root = makeRepo({
+      "src/lib/llm.ts": LLM,
+      "src/strategies/board.md": BOARD,
+      "src/app/api/follow-up/route.ts": [
+        `const FOLLOW_UP_MODEL = "fast/premium";`,
+        `const FOLLOW_UP_DRAGON_MODEL = "fast/dragon";`,
+        `await callModel(`,
+        `  pickTierModel({ model: FOLLOW_UP_MODEL, dragonModel: FOLLOW_UP_DRAGON_MODEL }, tier),`,
+        `  messages,`,
+        `  { max_tokens: 100 }`,
+        `);`,
+      ].join("\n"),
+    });
+    const { models, problems } = collectModelIds(root);
+    const fromRoute = models.filter((m) => m.uses.some((u) => u.file.endsWith("route.ts")));
+
+    expect(problems).toEqual([]);
+    expect(fromRoute.map((m) => [m.id, m.uses[0].line, m.needsJson])).toEqual([
+      ["fast/dragon", 3, false],
+      ["fast/premium", 3, false],
+    ]);
+  });
+
   it("reports a missing swap table", () => {
     const root = makeRepo({ "src/lib/llm.ts": "export {};\n", "src/strategies/board.md": BOARD });
 
@@ -182,8 +206,10 @@ describe("collectModelIds on this repo", () => {
   it("finds the refine and follow-up models", () => {
     const routes = models.flatMap((m) => m.uses).filter((u) => u.file.startsWith("src/app/api/"));
 
+    // The follow-up route has one model per tier.
     expect(routes.map((u) => u.file).sort()).toEqual([
       "src/app/api/advisor/jobs/[id]/follow-up/refine/route.ts",
+      "src/app/api/advisor/jobs/[id]/follow-up/route.ts",
       "src/app/api/advisor/jobs/[id]/follow-up/route.ts",
       "src/app/api/advisor/refine/route.ts",
       "src/app/api/v1/refine/route.ts",
@@ -286,12 +312,31 @@ describe("assess", () => {
     expect(verdict.line).toContain("single provider (A)");
   });
 
-  it("warns when JSON is needed and no endpoint supports it", () => {
+  it("fails a model whose role sends JSON when no endpoint can serve a JSON call", () => {
     const endpoints = [endpoint("A", false), endpoint("B", false)];
+    const verdict = assess(model(true), { status: "found", endpoints });
 
-    expect(assess(model(true), { status: "found", endpoints }).line).toContain(
-      "json 0/2 (needed), 1 use; needs JSON but no endpoint supports response_format"
+    expect(verdict.level).toBe("DEAD");
+    expect(verdict.line).toContain(
+      "json 0/2 (needed), 1 use; no endpoint can serve a JSON call (response_format, max_tokens, reasoning): src/strategies/board.md:6"
     );
+    expect(assess(model(false), { status: "found", endpoints }).level).toBe("OK");
+  });
+
+  it("counts an endpoint for JSON only if it lists every parameter a JSON call sends", () => {
+    const noReasoning = { provider_name: "B", supported_parameters: ["response_format", "max_tokens"] };
+
+    expect(assess(model(true), { status: "found", endpoints: [endpoint("A"), noReasoning] }).line).toContain(
+      "json 1/2 (needed)"
+    );
+  });
+
+  it("warns when only one provider can serve the JSON calls", () => {
+    const endpoints = [endpoint("A"), endpoint("B", false)];
+    const verdict = assess(model(true), { status: "found", endpoints });
+
+    expect(verdict.level).toBe("WARN");
+    expect(verdict.line).toContain("single provider for JSON calls (A)");
     expect(assess(model(false), { status: "found", endpoints }).level).toBe("OK");
   });
 
