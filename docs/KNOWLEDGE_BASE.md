@@ -182,7 +182,7 @@ JSON.stringify({ _type: "all-angles", childJobIds, metaSynthesis: {...} })
 **`AdvisorJob`** — the central entity:
 `id`, `userId`, `challenge`, `fileName`, `strategyId`, `executionMode`, `status`, `progress` (JSON string), `report`, `error`, **`parentJobId`** (All Angles children), `webhookUrl`, `webhookSecret`, `totalCostUsd`, `totalTokens`, timestamps.
 
-**`AgentResponse`** — one row per LLM call: `agentRole`, `agentModel`, `round`, `phase`, `prompt`, `response`, `reasoning`, token counts, `costUsd`, `durationMs`. This is the transparency/debug backbone.
+**`AgentResponse`** — one row per LLM call: `agentRole`, `agentModel`, `round`, `phase`, `prompt`, `response`, `reasoning`, token counts, `costUsd`, `durationMs`. This is the transparency/debug backbone. Since 2026-11-29 also: `sources` (JSON array of `{ url, title }`: the pages the call's web search returned; null when it read none), `attempts` (2 when the call was retried, default 1) and `finishReason` (`"length"` means the stored answer was cut short). Rows from before that date have null, 1 and null.
 
 **`JobFollowUp`** — `turnNumber`, `prompt`, `response`, `model`, tokens, cost, duration.
 
@@ -213,6 +213,8 @@ JSON.stringify({ _type: "all-angles", childJobIds, metaSynthesis: {...} })
 - **PDF parsing:** when any message contains a `file` part, adds `plugins: [{ id: "file-parser", pdf: { engine: "cloudflare-ai" } }]` — Cloudflare AI is free, avoiding Mistral OCR costs.
 - Returns `{ id, model, content, reasoning, finishReason, usage: { …, costUsd }, _durationMs }`. Cost comes straight from OpenRouter's `usage.cost`.
 - **A reply must be an answer.** `callModel()` reads `finish_reason`. A reply that is empty, ends on `tool_calls`, `error` or `content_filter`, or is shorter than the caller's `minChars`, is retried once; a second failure throws, and the job fails with the model named. When the first reply ran out of room (`length`) the retry doubles `max_tokens`, up to 65,536, and drops to the model's least thinking. Agents, workers and judges pass `MIN_ANSWER_CHARS` (1,500); JSON calls and follow-ups pass nothing. A long answer cut off at `max_tokens` is kept, with a `[callModel]` warning in the log. See §19 for why.
+- **Sources.** A call that searches gets back `message.annotations`: `url_citation` entries with a URL and a title (one measured call had 50). `callModel()` returns up to 15 of them as `sources`, web addresses only, each once. The answer text itself usually has no links. Sources are outside text: show them, never treat them as instructions.
+- **Run notes.** Each orchestrator keeps a `RunLog` (`src/lib/run-log.ts`), records every call in it, and saves the report through `run.withNotes()`. A clean run's report is unchanged. If any answer was cut short at `max_tokens`, a `## Run notes` section, marked as added by RightMind, is appended and names the advisor. A retry is not mentioned in the report; it shows on the job page with the sources (`AgentInspector`, from `/api/advisor/jobs/[id]/agents`). All Angles adds no note of its own: each child's report carries its notes into the Meta-Judge's input.
 - **Every reply is logged**: `[callModel] <model>: N output tokens, thinking N, searches N, max_tokens N, N chars, finish_reason "…"`, and a second line starting `retry:` when there was one. The database stores output tokens but not how many were thinking, so budgets are sized from these lines.
 
 **`parseJSON<T>()` — hardened three-pass recovery:**

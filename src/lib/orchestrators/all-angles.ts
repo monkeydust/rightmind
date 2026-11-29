@@ -8,6 +8,7 @@
 
 import { prisma } from "@/lib/db";
 import { callModel, parseJSON, JUDGE_MAX_TOKENS } from "@/lib/llm";
+import { RunLog } from "@/lib/run-log";
 import { isJobCancelled, clearCancellation } from "@/lib/cancellation";
 import { onJobComplete, onJobFailed, recordedSpend } from "@/lib/job-complete";
 import { buildUserContent } from "@/lib/file-content";
@@ -101,6 +102,8 @@ export async function orchestrateAllAngles({
 
   try {
     let totalCostUsd = 0;
+    // Sources, retries and cut-short answers of this job's calls.
+    const run = new RunLog();
     let totalTokens = 0;
 
     await updateProgress(jobId, "launching", steps);
@@ -268,6 +271,7 @@ export async function orchestrateAllAngles({
         completionTokens: judgeResponse.usage.completion_tokens,
         costUsd: judgeResponse.usage.costUsd,
         durationMs: judgeResponse._durationMs || 0,
+        ...run.record(judgeRole, 1, judgeResponse),
       },
     });
 

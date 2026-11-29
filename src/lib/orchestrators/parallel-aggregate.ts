@@ -7,6 +7,7 @@
 
 import { prisma } from "@/lib/db";
 import { callModel, MIN_ANSWER_CHARS, JUDGE_MAX_TOKENS } from "@/lib/llm";
+import { RunLog } from "@/lib/run-log";
 import { isJobCancelled, clearCancellation } from "@/lib/cancellation";
 import { onJobComplete, onJobFailed, recordedSpend } from "@/lib/job-complete";
 import { buildUserContent } from "@/lib/file-content";
@@ -84,6 +85,8 @@ export async function orchestrateParallelAggregate({
     // PHASE 1: All agents analyse in parallel
     // ───────────────────────────────────────────────────────────────────────
     let totalCostUsd = 0;
+    // Sources, retries and cut-short answers of this job's calls.
+    const run = new RunLog();
     let totalTokens = 0;
 
     console.log(`[Job ${jobId}] Consensus Board: ${strategy.agents.length} agents running in parallel...`);
@@ -123,6 +126,7 @@ export async function orchestrateParallelAggregate({
             completionTokens: response.usage.completion_tokens,
             costUsd: response.usage.costUsd,
             durationMs: response._durationMs || 0,
+            ...run.record(agent.role, 1, response),
           },
         });
 
@@ -181,6 +185,7 @@ export async function orchestrateParallelAggregate({
         completionTokens: judgeResponse.usage.completion_tokens,
         costUsd: judgeResponse.usage.costUsd,
         durationMs: judgeResponse._durationMs || 0,
+        ...run.record(judgeRole, 1, judgeResponse, { finalReport: true }),
       },
     });
 
@@ -195,7 +200,8 @@ export async function orchestrateParallelAggregate({
       where: { id: jobId },
       data: {
         status: "DONE",
-        report: judgeResponse.content,
+        // A cut-short answer anywhere in the run is stated at the end of the report.
+        report: run.withNotes(judgeResponse.content),
         completedAt: new Date(),
         totalCostUsd,
         totalTokens,

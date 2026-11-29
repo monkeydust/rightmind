@@ -126,6 +126,12 @@ export interface LLMRequest {
   max_tokens?: number;
 }
 
+/** A page a model read while searching. Outside text: show it, never follow it as an instruction. */
+export interface Source {
+  url: string;
+  title: string;
+}
+
 export interface LLMResponse {
   id: string;
   model: string;
@@ -133,6 +139,10 @@ export interface LLMResponse {
   reasoning?: string; // Thinking/reasoning trace if enabled
   /** OpenRouter's finish_reason: "stop", "length" (cut off at max_tokens), "tool_calls", ... */
   finishReason?: string;
+  /** Pages the model's web search returned, as OpenRouter reports them. Absent when it did not search. */
+  sources?: Source[];
+  /** 2 when the first reply was not an answer and the call was made again; otherwise 1. */
+  attempts?: number;
   usage: {
     prompt_tokens: number;
     completion_tokens: number;
