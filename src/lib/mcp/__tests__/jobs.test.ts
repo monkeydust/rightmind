@@ -15,7 +15,7 @@ vi.stubGlobal("fetch", vi.fn(async () => { throw new Error("unexpected network c
 import * as db from "@/lib/db";
 import { orchestrateParallelAggregate } from "@/lib/orchestrators/parallel-aggregate";
 import type { createFakeApiDb } from "./fakes";
-import { dailyJobLimit, getJob, listJobs, startJob } from "../jobs";
+import { dailyJobLimit, dailyPremiumLimit, getJob, limitsSentence, listJobs, listStrategies, startJob } from "../jobs";
 
 const fake = (db as unknown as { __fake: ReturnType<typeof createFakeApiDb> }).__fake;
 const alice = { id: "alice", openRouterKey: "sk-or-alice" };
@@ -26,6 +26,7 @@ beforeEach(() => {
   fake.reset();
   vi.mocked(orchestrateParallelAggregate).mockClear();
   delete process.env.MCP_DAILY_JOB_LIMIT;
+  delete process.env.MCP_DAILY_PREMIUM_LIMIT;
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -140,6 +141,103 @@ describe("rightmind_start_job", () => {
     const res = await pending;
     expect(res.summary.status).toBe("DONE");
     expect(res.report?.markdown).toBe("# Verdict\nGo ahead.");
+  });
+});
+
+describe("the premium limit", () => {
+  const premium = { ...request, tier: "premium" as const };
+
+  it("stops the fourth premium job in 24 hours by default, and says which limit it was", async () => {
+    for (const challenge of ["one", "two", "three"]) {
+      expect((await startJob(alice, { ...premium, challenge })).isError).toBe(false);
+    }
+    const fourth = await startJob(alice, { ...premium, challenge: "four" });
+
+    expect(fourth.isError).toBe(true);
+    expect(fourth.summary.error_type).toBe("daily_premium_limit_reached");
+    expect(String(fourth.summary.message)).toContain("The premium limit was hit");
+    expect(String(fourth.summary.message)).toContain("started 3 premium jobs");
+    expect(String(fourth.summary.message)).toContain("limit for premium jobs started through MCP is 3");
+    expect(String(fourth.summary.message)).toContain("3 of 10 jobs used");
+    expect(fake.jobs).toHaveLength(3);
+    expect(orchestrateParallelAggregate).toHaveBeenCalledTimes(3);
+  });
+
+  it("still lets a Dragon job start when premium is used up", async () => {
+    process.env.MCP_DAILY_PREMIUM_LIMIT = "1";
+    await startJob(alice, { ...premium, challenge: "one" });
+    expect((await startJob(alice, { ...premium, challenge: "two" })).summary.error_type).toBe("daily_premium_limit_reached");
+
+    const dragon = await startJob(alice, { ...request, challenge: "two" });
+    expect(dragon.isError).toBe(false);
+    expect(dragon.summary.tier).toBe("dragon");
+  });
+
+  it("does not count Dragon jobs against it", async () => {
+    process.env.MCP_DAILY_PREMIUM_LIMIT = "1";
+    for (const challenge of ["a", "b", "c"]) await startJob(alice, { ...request, challenge });
+
+    expect((await startJob(alice, { ...premium, challenge: "d" })).isError).toBe(false);
+  });
+
+  it("applies on top of the total limit, which is named when it is the one hit", async () => {
+    process.env.MCP_DAILY_JOB_LIMIT = "2";
+    await startJob(alice, { ...request, challenge: "a" });
+    await startJob(alice, { ...premium, challenge: "b" });
+
+    const third = await startJob(alice, { ...premium, challenge: "c" });
+    expect(third.summary.error_type).toBe("daily_limit_reached");
+    expect(String(third.summary.message)).toContain("The total limit was hit");
+    expect(String(third.summary.message)).not.toContain("premium");
+  });
+
+  it("counts premium jobs made on the website, not All Angles children, and frees up after 24 hours", async () => {
+    vi.useFakeTimers();
+    process.env.MCP_DAILY_PREMIUM_LIMIT = "1";
+    await fake.prisma.advisorJob.create({ data: { userId: "alice", strategyId: "deep-dive", challenge: "child", modelTier: "premium", parentJobId: "p" } });
+    await fake.prisma.advisorJob.create({ data: { userId: "bob", strategyId: "deep-dive", challenge: "bob's", modelTier: "premium", parentJobId: null } });
+    expect((await startJob(alice, { ...premium, challenge: "first" })).isError).toBe(false);
+
+    await fake.prisma.advisorJob.create({ data: { userId: "bob", strategyId: "deep-dive", challenge: "web", modelTier: "premium", parentJobId: null } });
+    expect((await startJob(bob, premium)).summary.error_type).toBe("daily_premium_limit_reached");
+
+    vi.advanceTimersByTime(24 * 60 * 60 * 1000 + 1);
+    expect((await startJob(bob, premium)).isError).toBe(false);
+  });
+
+  it("answers a repeat of an existing premium request without counting it", async () => {
+    process.env.MCP_DAILY_PREMIUM_LIMIT = "1";
+    const first = await startJob(alice, premium);
+    const repeat = await startJob(alice, premium);
+
+    expect(repeat.isError).toBe(false);
+    expect(repeat.summary.job_id).toBe(first.summary.job_id);
+    expect(fake.jobs).toHaveLength(1);
+  });
+
+  it("can be set to 0 to switch premium off through MCP", async () => {
+    process.env.MCP_DAILY_PREMIUM_LIMIT = "0";
+
+    expect((await startJob(alice, premium)).summary.error_type).toBe("daily_premium_limit_reached");
+    expect((await startJob(alice, request)).isError).toBe(false);
+  });
+
+  it("defaults to 3 and ignores nonsense", () => {
+    expect(dailyPremiumLimit()).toBe(3);
+    for (const bad of ["abc", "-1", "1.5", " "]) {
+      process.env.MCP_DAILY_PREMIUM_LIMIT = bad;
+      expect(dailyPremiumLimit()).toBe(3);
+    }
+    process.env.MCP_DAILY_PREMIUM_LIMIT = "7";
+    expect(dailyPremiumLimit()).toBe(7);
+  });
+
+  it("is stated, with the total, wherever the tools describe the limits", () => {
+    process.env.MCP_DAILY_JOB_LIMIT = "12";
+    process.env.MCP_DAILY_PREMIUM_LIMIT = "4";
+
+    expect(limitsSentence()).toContain("12 jobs in total, of which at most 4 on the premium tier");
+    expect(listStrategies().summary.daily_limits).toMatchObject({ jobs: 12, premium_jobs: 4 });
   });
 });
 

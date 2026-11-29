@@ -1,0 +1,4 @@
+OK    anthropic/claude-opus-5.5          6 endpoints, 5 providers, json 6/6 (needed), 3 uses
+DEAD  lab/gone-model-1                   0 endpoints; 2 uses: src/strategies/consensus-board.md:78, src/strategies/round-table.md:97
+WARN  x-ai/grok-4.3                      4 endpoints, 1 provider, json 4/4 (needed), 2 uses; single provider (xAI): src/strategies/consensus-board.md:95
+14 models: 12 ok, 1 warn, 1 dead, 0 not checked

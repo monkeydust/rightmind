@@ -113,6 +113,9 @@ describe("POST /api/mcp protocol", () => {
     expect(start.inputSchema.properties.tier).toMatchObject({ enum: ["dragon", "premium"], default: "dragon" });
     expect(start.annotations).toMatchObject({ readOnlyHint: false, openWorldHint: true, idempotentHint: false });
     expect(start.description).toMatch(/COSTS MONEY/);
+    // Both limits are stated where a client decides whether to call.
+    expect(start.description).toContain("10 jobs in total, of which at most 3 on the premium tier");
+    expect(tools.rightmind_list_strategies.description).toContain("10 jobs in total, of which at most 3 on the premium tier");
     expect(start.description).toMatch(/minutes/);
 
     expect(tools.rightmind_get_job.inputSchema.properties.wait_seconds).toMatchObject({ maximum: 85, default: 85 });

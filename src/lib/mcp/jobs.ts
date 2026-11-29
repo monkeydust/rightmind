@@ -20,6 +20,8 @@ const POLL_INTERVAL_MS = 2_000;
 const DUPLICATE_WINDOW_MS = 10 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const DEFAULT_DAILY_LIMIT = 10;
+/** Premium costs several times more per job (a measured All Angles: $6.43 against $1.61). */
+const DEFAULT_DAILY_PREMIUM_LIMIT = 3;
 const FINISHED = new Set(["DONE", "FAILED", "CANCELLED"]);
 
 /**
@@ -46,10 +48,29 @@ function toolError(errorType: string, message: string): ToolResult {
   return { isError: true, summary: { status: "error", error_type: errorType, message } };
 }
 
-export function dailyJobLimit(): number {
-  const raw = process.env.MCP_DAILY_JOB_LIMIT;
+/** A whole number of 0 or more from the environment, or the default. */
+function limitFromEnv(name: string, fallback: number): number {
+  const raw = process.env[name];
   const limit = raw === undefined || raw.trim() === "" ? NaN : Number(raw);
-  return Number.isInteger(limit) && limit >= 0 ? limit : DEFAULT_DAILY_LIMIT;
+  return Number.isInteger(limit) && limit >= 0 ? limit : fallback;
+}
+
+/** Jobs of either tier a user may have in 24 hours before MCP stops starting more. */
+export function dailyJobLimit(): number {
+  return limitFromEnv("MCP_DAILY_JOB_LIMIT", DEFAULT_DAILY_LIMIT);
+}
+
+/** Premium jobs within that. Both limits must have room for a premium job to start. */
+export function dailyPremiumLimit(): number {
+  return limitFromEnv("MCP_DAILY_PREMIUM_LIMIT", DEFAULT_DAILY_PREMIUM_LIMIT);
+}
+
+/** The two limits, as the tools state them. */
+export function limitsSentence(): string {
+  return (
+    `Limits for jobs started through MCP, per account in any 24 hours: ${dailyJobLimit()} jobs in total, ` +
+    `of which at most ${dailyPremiumLimit()} on the premium tier. Jobs started on the website count towards both.`
+  );
 }
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -184,6 +205,11 @@ export function listStrategies(): ToolResult {
     isError: false,
     summary: {
       default_tier: "dragon",
+      daily_limits: {
+        jobs: dailyJobLimit(),
+        premium_jobs: dailyPremiumLimit(),
+        note: "Per account, in any 24 hours, for jobs started through MCP. Jobs started on the website count towards both.",
+      },
       strategies: getAllStrategies().map((s) => ({
         id: s.id,
         name: s.name,
@@ -223,7 +249,9 @@ export async function startJob(
   const { strategy, challenge } = checked;
   const tier: ModelTier = args.tier === "premium" ? "premium" : "dragon";
 
-  type Started = { jobId: string; reused: boolean } | { limit: number; used: number };
+  type Started =
+    | { jobId: string; reused: boolean }
+    | { hit: "jobs" | "premium"; limit: number; used: number; premiumLimit: number; premiumUsed: number | null };
   const started = await oneAtATime(caller.id, async (): Promise<Started> => {
     const now = Date.now();
     const sameRequest = await prisma.advisorJob.findFirst({
@@ -243,11 +271,21 @@ export async function startJob(
     });
     if (sameRequest) return { jobId: sameRequest.id, reused: true };
 
+    const since = new Date(now - DAY_MS);
     const limit = dailyJobLimit();
+    const premiumLimit = dailyPremiumLimit();
     const used = await prisma.advisorJob.count({
-      where: { userId: caller.id, parentJobId: null, createdAt: { gte: new Date(now - DAY_MS) } },
+      where: { userId: caller.id, parentJobId: null, createdAt: { gte: since } },
     });
-    if (used >= limit) return { limit, used };
+    if (used >= limit) return { hit: "jobs", limit, used, premiumLimit, premiumUsed: null };
+
+    // Premium has its own, smaller allowance inside the total.
+    if (tier === "premium") {
+      const premiumUsed = await prisma.advisorJob.count({
+        where: { userId: caller.id, parentJobId: null, modelTier: "premium", createdAt: { gte: since } },
+      });
+      if (premiumUsed >= premiumLimit) return { hit: "premium", limit, used, premiumLimit, premiumUsed };
+    }
 
     const created = await createJob({
       userId: caller.id,
@@ -260,11 +298,22 @@ export async function startJob(
   });
 
   if (!("jobId" in started)) {
+    const readOnly = "Finished jobs can still be read with rightmind_get_job and rightmind_list_jobs.";
+    if (started.hit === "premium") {
+      return toolError(
+        "daily_premium_limit_reached",
+        `The premium limit was hit: this account has started ${started.premiumUsed} premium jobs in the last 24 hours ` +
+          `and the limit for premium jobs started through MCP is ${started.premiumLimit}. No job was started and ` +
+          `nothing was charged. The total limit still has room (${started.used} of ${started.limit} jobs used), so the ` +
+          'same request with tier "dragon" can run now; ask the user before switching tier. ' +
+          `Do not retry premium today. ${readOnly}`
+      );
+    }
     return toolError(
       "daily_limit_reached",
-      `This account has started ${started.used} jobs in the last 24 hours and the limit for jobs started ` +
-        `through MCP is ${started.limit}. No job was started and nothing was charged. Do not retry today; ` +
-        "tell the user. Finished jobs can still be read with rightmind_get_job and rightmind_list_jobs."
+      `The total limit was hit: this account has started ${started.used} jobs in the last 24 hours and the limit ` +
+        `for jobs started through MCP is ${started.limit}, on any tier. No job was started and nothing was charged. ` +
+        `Do not retry today; tell the user. ${readOnly}`
     );
   }
 
