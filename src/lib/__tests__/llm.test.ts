@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import {
   callModel,
+  todayLine,
   effortFor,
   MIN_ANSWER_CHARS,
   DEFAULT_MAX_TOKENS,
@@ -267,5 +268,85 @@ describe("callModel: room for thinking and the answer", () => {
       '[callModel] lab/model: 5000 output tokens, thinking 4200, searches 3, max_tokens 16384, 10 chars, finish_reason "stop"'
     );
     log.mockRestore();
+  });
+});
+
+describe("callModel: every model is told today's date", () => {
+  type Message = { role: string; content: string | { type: string; text?: string }[] };
+  const LINE =
+    'Today\'s date is 29 November 2026 (2026-11-29, UTC). Work out "this year", "next spring" and any other relative date from it.';
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-11-29T23:59:30Z"));
+  });
+  afterEach(() => vi.useRealTimers());
+
+  const sentMessages = async (input: Parameters<typeof callModel>[1], options: Parameters<typeof callModel>[2] = {}) => {
+    await callModel("lab/model", input, { apiKey: "test-key", ...options });
+    return JSON.parse(fetchMock.mock.calls.at(-1)![1].body).messages as Message[];
+  };
+
+  it("at the end of the system prompt, leaving the prompt and the user's message as they were", async () => {
+    const out = await sentMessages([
+      { role: "system", content: "You are a meticulous Risk Analyst.\n" },
+      { role: "user", content: "Should we open next spring?" },
+    ]);
+
+    expect(out).toEqual([
+      { role: "system", content: `You are a meticulous Risk Analyst.\n\n${LINE}` },
+      { role: "user", content: "Should we open next spring?" },
+    ]);
+  });
+
+  it("in UTC, with the day and no time of day", async () => {
+    expect(todayLine(new Date("2027-01-01T00:00:01Z"))).toContain("1 January 2027 (2027-01-01, UTC)");
+    expect(todayLine(new Date("2026-12-31T23:59:59Z"))).toContain("31 December 2026 (2026-12-31, UTC)");
+    expect(todayLine()).toBe(LINE);
+    expect(LINE).not.toMatch(/\d:\d\d/);
+  });
+
+  it("is the same text all day, so a cached prompt stays valid", async () => {
+    const morning = await sentMessages([{ role: "system", content: "P" }]);
+    vi.setSystemTime(new Date("2026-11-29T00:00:00Z"));
+    const midnight = await sentMessages([{ role: "system", content: "P" }]);
+
+    expect(midnight).toEqual(morning);
+  });
+
+  it("as a system message of its own when the call has none", async () => {
+    const out = await sentMessages(messages);
+
+    expect(out).toEqual([{ role: "system", content: LINE }, ...messages]);
+  });
+
+  it("on JSON calls and on judge calls too", async () => {
+    for (const options of [{ json: true }, { webSearch: false, deep: true }]) {
+      const out = await sentMessages([{ role: "system", content: "P" }], options);
+      expect(out[0].content).toBe(`P\n\n${LINE}`);
+    }
+  });
+
+  it("as a text part when the system prompt is made of parts", async () => {
+    const out = await sentMessages([{ role: "system", content: [{ type: "text", text: "P" }] }]);
+
+    expect(out[0].content).toEqual([{ type: "text", text: "P" }, { type: "text", text: LINE }]);
+  });
+
+  it("without changing the caller's own messages", async () => {
+    const input = [{ role: "system" as const, content: "P" }];
+    await sentMessages(input);
+
+    expect(input).toEqual([{ role: "system", content: "P" }]);
+  });
+
+  it("and the retry carries the same line", async () => {
+    fetchMock
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ choices: [{ message: { content: "" }, finish_reason: "length" }] }) })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ choices: [{ message: { content: "ok" }, finish_reason: "stop" }] }) });
+    await callModel("lab/model", [{ role: "system", content: "P" }], { apiKey: "test-key" });
+
+    const bodies = fetchMock.mock.calls.map((c) => JSON.parse(c[1].body).messages[0].content);
+    expect(bodies).toEqual([`P\n\n${LINE}`, `P\n\n${LINE}`]);
   });
 });
