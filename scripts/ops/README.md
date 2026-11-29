@@ -1,6 +1,8 @@
 # Scheduled operations
 
-Two jobs that run from the host's crontab. Neither changes the app, its database, a model pin or a deploy. Both email the owner through `send-alert.mjs`, which runs inside the app container with the Resend key the container already has.
+**Not scheduled as of 2026-11-29:** the owner declined to install the crontab lines, so neither job runs by itself. Each can be run by hand.
+
+Two jobs written to run from the host's crontab. Neither changes the app, its database, a model pin or a deploy. Both email the owner through `send-alert.mjs`, which runs inside the app container with the Resend key the container already has.
 
 | Script | When (UTC) | What it does | Cost |
 |---|---|---|---|

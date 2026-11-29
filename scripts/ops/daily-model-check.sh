@@ -16,7 +16,7 @@
 #   exit 2  warnings only          -> log
 #   exit 3  could not check        -> log; email from the 3rd day running, daily until it works
 #
-# Cron (UTC), installed by RELEASE:
+# Cron (UTC). Not installed as of 2026-11-29 (the owner declined); run by hand until it is:
 #   0 6 * * *  OPS_ALERT_EMAIL=<owner's address> /opt/rightmind/scripts/ops/daily-model-check.sh
 #
 # The email goes out through scripts/ops/send-alert.mjs inside the container,

@@ -14,7 +14,7 @@
 # A recommended change is only a recommendation: it goes to MAESTRO's board,
 # and a model revision then follows SKILL.md with its own approvals.
 #
-# Cron (UTC), installed by RELEASE:
+# Cron (UTC). Not installed as of 2026-11-29 (the owner declined); run by hand until it is:
 #   0 7 1 * *  OPS_ALERT_EMAIL=<owner's address> /opt/rightmind/scripts/ops/monthly-model-review.sh
 #
 # Bounds: 1 hour of wall clock (timeout), REVIEW_BUDGET_USD of estimated spend

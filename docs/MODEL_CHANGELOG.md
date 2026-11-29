@@ -34,10 +34,10 @@ Failures and retries: <from the [callModel] lines>
 
 ---
 
-## 2026-11-29 — P2: a panel finishes one seat short — pending deploy
+## 2026-11-29 — P2: a panel finishes one seat short — live
 
-- **Commits:** to be added by RELEASE
-- **Image and rollback tag:** to be added by RELEASE
+- **Commits:** `52599cb` / merge `bff34d5` (one release with O2)
+- **Image:** `8a51a11b`, deployed 2026-11-29 15:11Z. **Rollback tag:** `rightmind_app:rollback-20261129-pre-o2p2` → `a864715e`
 - **Why:** when one advisor's model failed, the whole job failed, and the user got nothing for what the other advisors had cost. Decided by MAESTRO on the user's authority: panels only. Plan: `/root/agents/rightmind/handoffs/RESEARCH-P-plan.md`
 
 ### What changed
@@ -56,21 +56,33 @@ The lost seat's attempts are in the job's cost. It is stored with `finishReason`
 - Paid checks: none before deploy
 
 ### Measured effect
-**To be filled in after the approved paid check** (one Dragon Consensus Board with one seat forced to a dead model ID, on a smoke container; released together with O2 under one cap of $2): the job's status, cost and time; the first line of the report; whether the judge named the missing perspective and attributed nothing to it.
+The planned check (a Dragon Consensus Board with one seat pinned to a dead model ID, on a smoke container) was **not run**: it would have put the production key in a smoke container. A real failure did the job instead. In O2's premium benchmark run `3a5cdf42` ($0.83, 194 s), `google/gemini-4-hydrogen` in the Operations Manager seat got HTTP 504 from OpenRouter.
+
+| What was expected | What happened in `3a5cdf42` |
+|---|---|
+| The job finishes | DONE, with 4 of 5 advisors. Before this revision it would have failed |
+| The report opens with the fixed line | First line: "> **Note added by RightMind, not written by the advisors:** Operations Manager did not answer, so this report was written without that advisor's view." |
+| The judge names the gap and invents nothing | Near its start: "The **Operations Manager** did not submit an analysis, so day-to-day production scheduling, shift design, and delivery execution remain unvalidated…". No view is attributed to the seat; no "unanimous", "all five" or "full panel" |
+| Stored and logged as designed | The row has `finishReason` "dropped", 1 attempt, an empty response. Both log lines are present |
+
+Not measured: a Dragon panel with a lost seat, Round Table with a lost seat, and two lost seats on production. The mocked tests cover them.
 
 ### Analysis change
 Not compared against a full panel: a report written from four advisors is expected to differ from one written from five. What matters is that it says so. A normal run, with every seat answering, is unchanged by this revision; the tests pin the judge's input and the report byte for byte.
 
+One observation, n = 1: the four-advisor report `3a5cdf42` gave the same recommendation as the five-advisor baseline `eb30bcd6`, and the blind judge preferred it in both orders (21–17 twice). That comparison also carries O2's change, so it says nothing about what the missing seat cost.
+
 ### Known issues and follow-ups
-- A model that is served but fails every time now costs one seat on every panel job without failing any. It shows only in the log and in the monthly review's count of `seat dropped` by model.
+- A model that is served but fails every time now costs one seat on every panel job without failing any. It shows in the log, in the monthly review's count of `seat dropped` by model, and in `scripts/ops/daily-model-check.sh`, which emails when a model drops 2 or more seats in 24 hours. That script is not scheduled (the owner declined the crontab lines on 2026-11-29), so today nothing reports this unless someone runs it.
+- **The seat lost in `3a5cdf42` was lost to one HTTP 504 that was never retried.** `callModel` retried only empty or short replies. Fixed the same day: a 502, 503, 504 or network error is tried once more after 2 to 5 seconds, within the same limit of two attempts per call. Checked with mocked tests only; a real 504 cannot be forced.
 - All Angles is not told separately when one of its children ran a seat short; the child's report says so at its top.
 
 ---
 
-## 2026-11-29 — O2: the Consensus Board judge is shown the advisors' sources — pending deploy
+## 2026-11-29 — O2: the Consensus Board judge is shown the advisors' sources — live
 
-- **Commits:** to be added by RELEASE
-- **Image and rollback tag:** to be added by RELEASE
+- **Commits:** `52599cb` / merge `bff34d5` (one release with P2)
+- **Image:** `8a51a11b`, deployed 2026-11-29 15:11Z. **Rollback tag:** `rightmind_app:rollback-20261129-pre-o2p2` → `a864715e`
 - **Why:** no benchmark report on any roster cited a source, and the blind judge scored grounding 2 or 3 of 5 on every report but one. The sources existed: OpenRouter returns them with each searching call. The judge, which does not search, never saw them. Plan: `/root/agents/rightmind/handoffs/RESEARCH-O-plan.md`
 
 ### What changed
@@ -90,13 +102,51 @@ With no sources (no advisor searched), the judge's input and the report are exac
 - Paid checks: none before deploy
 
 ### Measured effect
-**To be filled in after the approved paid check** (one premium and one Dragon Consensus Board on the benchmark; released together with P2 under one cap of $2), against the same roster's runs of 2026-11-29: premium `eb30bcd6` ($0.93, 176 s) and Dragon `48b0c25d` ($0.19, 125 s). Record: cost and time; the judge's input tokens (10,308 premium, 15,602 Dragon before); how many pages the panel read and how many the report cites; any retry or cut-off.
+The whole paid check cost $1.14 against a cap of $2: the two runs $1.04, the blind judge $0.09.
+
+| Strategy | Tier | Before: cost, time, job | After: cost, time, job |
+|---|---|---|---|
+| Consensus Board | premium | $0.93, 176 s, `eb30bcd6` | $0.83, 194 s, `3a5cdf42` (4 of 5 advisors: one seat was lost, see P2) |
+| Consensus Board | Dragon | $0.26, 358 s, `90433170` | $0.22, 264 s, `b49ccfcb` |
+
+| | Premium `3a5cdf42` | Dragon `b49ccfcb` |
+|---|---|---|
+| Pages the advisors' searches returned | 30 | 37 |
+| Pages the report cites | 13 | 11 |
+| `[n]` markers in the report | 36 | 17 |
+| The list at the end holds exactly the numbers used | yes | yes |
+| Every listed address is in an advisor's stored sources | yes | yes |
+| Added to the judge's input (estimated from the stored titles) | about 700 tokens | about 960 tokens |
+
+Failures and retries: 0 retries and 0 cut-offs in the 12 `[callModel]` lines; 1 seat dropped (premium, HTTP 504).
+
+The cost and time differences are not an effect of this revision. The premium run had one advisor fewer, and Dragon runs on the same code have ranged from $0.19 to $0.26. The judge's measured input tokens are no cleaner: they follow the length of the advisors' answers (premium 10,308 → 9,344 with one advisor fewer; Dragon 15,602 → 21,282, where earlier runs without this change had already reached 22,129).
 
 ### Analysis change
-**To be filled in from the comparison** (model-revision skill, step 6): whether the advice changed, against run-to-run noise; whether the cited numbers point at pages that bear on the claim, from reading ten of them; the blind judge's grounding score against 2–3 of 5 before.
+**The advice did not change.** The blind judge (`openai/gpt-6.2-sol`, both orders) found the same recommendation in all four comparisons.
+
+**The reports are better grounded, by the blind judge's score.** Every figure is n = 1.
+
+| Pair | Preferred | Scores of 25 | Grounding of 5 |
+|---|---|---|---|
+| Premium: `3a5cdf42` against `eb30bcd6` | the new report, clearly, in both orders | 21–17, 21–17 | 4 against 2 |
+| Dragon: `b49ccfcb` against `90433170` | the new report, slightly then clearly | 18–16, 18–15 | 3 against 2 |
+
+The premium result was reached with four advisors, not five.
+
+**Whether a number points at a page that bears on the claim depends on the judge model.** RELEASE read ten markers against their page titles:
+
+- Premium (Neon judge): 5 of 5 on topic. The 2027 National Living Wage claim cites a page on the Budget's confirmed rate; the business-rates claims cite GOV.UK's multiplier pages.
+- Dragon (GLM judge): 1 on topic, 2 loose, 2 weak. "Run a £5–25k pilot first" cites a footfall report; the personal-guarantee risk cites a page on bakery start-up costs.
+
+So on Dragon, a marker shows that an advisor's search returned the page and little more. The section's own wording already says that.
+
+Verdicts: `bakery-compare/judge-out-o2/verdicts.json`. Exports: `bakery-compare/o2-premium-consensus-board-3a5cdf42.md` and `o2-dragon-consensus-board-b49ccfcb.md`.
 
 ### Known issues and follow-ups
 - A number means an advisor's search returned that page. It is not a check that the page supports the claim. The section's own wording says so.
+- **The Dragon judge cites loosely** (2 weak markers of 5 read). Not enough to stop the release; worth a look at the next monthly review, and a reason to read markers again after any change of Dragon judge.
+- The premium comparison is confounded: its run lost a seat. A clean five-advisor premium run with sources has not been measured.
 - The other four strategies still produce reports with no sources (O3).
 - All Angles will need the children's lists renumbered into one before its Meta-Judge can use them.
 

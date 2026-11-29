@@ -265,6 +265,29 @@ export class ModelCallError extends Error {
 
 type ModelReply = LLMResponse & { _durationMs: number; _reasoningTokens?: number; _searches?: number };
 
+/** Gateway statuses that mean "try again": the request never reached a working provider. */
+const TRANSIENT_STATUSES = new Set([502, 503, 504]);
+
+/**
+ * A failure worth one more try: OpenRouter answered 502, 503 or 504, or the
+ * connection failed before a reply arrived. A 4xx is never one of these: the
+ * same request would be refused again.
+ */
+class TransientError extends Error {
+  /** @param what short and safe to log, e.g. "HTTP 504" */
+  constructor(message: string, readonly what: string) {
+    super(message);
+    this.name = "TransientError";
+  }
+}
+
+/** How long to wait before the one retry of a transient failure: 2 to 5 seconds. */
+export function transientBackoffMs(): number {
+  return 2000 + Math.floor(Math.random() * 3001);
+}
+
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
 /** Why a reply cannot be used as an answer, or null if it can. */
 function noAnswer(reply: ModelReply, minChars: number): string | null {
   const chars = reply.content.trim().length;
@@ -274,6 +297,8 @@ function noAnswer(reply: ModelReply, minChars: number): string | null {
   return null;
 }
 
+const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
 async function send(
   apiKey: string,
   model: string,
@@ -281,29 +306,45 @@ async function send(
 ): Promise<ModelReply> {
   const startTime = Date.now();
 
-  const res = await fetch(OPENROUTER_URL, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${apiKey}`,
-      "Content-Type": "application/json",
-      "HTTP-Referer": "https://rightmind.app",
-      "X-Title": "RightMind Advisory Platform",
-    },
-    body: JSON.stringify(body),
-  });
-
-  if (!res.ok) {
-    const errorBody = await res.text();
-    throw new Error(
-      `OpenRouter API error (${res.status}): ${errorBody}`
-    );
+  let res: Response;
+  try {
+    res = await fetch(OPENROUTER_URL, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        "Content-Type": "application/json",
+        "HTTP-Referer": "https://rightmind.app",
+        "X-Title": "RightMind Advisory Platform",
+      },
+      body: JSON.stringify(body),
+    });
+  } catch (error) {
+    // fetch rejects only when no response arrived: DNS, connection reset, socket closed.
+    throw new TransientError(`OpenRouter network error: ${messageOf(error)}`, "network error");
   }
 
-  const data = await res.json();
+  if (!res.ok) {
+    const errorBody = await res.text().catch(() => "");
+    const message = `OpenRouter API error (${res.status}): ${errorBody}`;
+    if (TRANSIENT_STATUSES.has(res.status)) throw new TransientError(message, `HTTP ${res.status}`);
+    throw new Error(message);
+  }
+
+  let data;
+  try {
+    data = await res.json();
+  } catch (error) {
+    // A 200 whose body broke off or is not JSON: the connection failed mid-reply.
+    throw new TransientError(`OpenRouter network error: reply could not be read: ${messageOf(error)}`, "network error");
+  }
   const durationMs = Date.now() - startTime;
 
   if (data.error) {
     const errorMsg = data.error.message || JSON.stringify(data.error);
+    // OpenRouter can report a provider's gateway failure inside a 200 reply.
+    if (TRANSIENT_STATUSES.has(Number(data.error.code))) {
+      throw new TransientError(`OpenRouter Error (${data.error.code}): ${errorMsg}`, `error ${data.error.code}`);
+    }
     throw new Error(`OpenRouter Error: ${errorMsg}`);
   }
 
@@ -350,6 +391,10 @@ function used(reply: ModelReply, maxTokens: number): string {
  * One model call. A reply that is empty, ends on a tool call or an error, or
  * is shorter than `minChars` is not an answer: the call is made once more, and
  * if that fails too it throws. It never returns such a reply as a success.
+ *
+ * A transient failure (HTTP 502, 503 or 504, or a network error) is also
+ * tried once more, after 2 to 5 seconds. The two kinds of retry share one
+ * allowance: a call is sent at most twice, whatever goes wrong.
  */
 export async function callModel(
   model: string,
@@ -432,11 +477,38 @@ export async function callModel(
   }
 
   const minChars = options?.minChars ?? 1;
-  const first = await send(apiKey, model, body);
-  let reply: ModelReply = { ...first, attempts: 1 };
+  // `sends` counts requests made. Two is the limit, shared by both kinds of retry.
+  let sends = 1;
+  let first: ModelReply;
+  try {
+    first = await send(apiKey, model, body);
+  } catch (error) {
+    if (!(error instanceof TransientError)) throw error;
+    const waitMs = transientBackoffMs();
+    console.warn(`[callModel] ${model}: ${error.what}. Retrying once after ${(waitMs / 1000).toFixed(1)}s.`);
+    await sleep(waitMs);
+    sends = 2;
+    try {
+      first = await send(apiKey, model, body);
+    } catch (again) {
+      if (!(again instanceof TransientError)) throw again;
+      throw new ModelCallError(`${model} failed in 2 attempts ($0.0000 billed): ${again.message}`, model, 0, 0);
+    }
+  }
+  let reply: ModelReply = { ...first, attempts: sends };
   let roomUsed = maxTokens;
   const problem = noAnswer(first, minChars);
-  console.log(`[callModel] ${model}: ${used(first, maxTokens)}`);
+  console.log(`[callModel] ${model}: ${sends === 2 ? "retry: " : ""}${used(first, maxTokens)}`);
+
+  if (problem && sends === 2) {
+    // The one retry went on the transient failure. No third request.
+    throw new ModelCallError(
+      `${model} gave no usable answer in 2 attempts ($${first.usage.costUsd.toFixed(4)} billed): ${problem}`,
+      model,
+      first.usage.costUsd,
+      first.usage.total_tokens
+    );
+  }
 
   if (problem) {
     console.warn(`[callModel] ${model}: ${problem}. Retrying once.`);
@@ -452,7 +524,18 @@ export async function callModel(
           ...(effort ? { reasoning: reasoningField(effort.least, includeTrace) } : {}),
         }
       : body;
-    const second = await send(apiKey, model, retryBody);
+    let second: ModelReply;
+    try {
+      second = await send(apiKey, model, retryBody);
+    } catch (error) {
+      // The first attempt was billed. Carry it, so a caller that goes on can account for it.
+      throw new ModelCallError(
+        `${model} gave no usable answer in 2 attempts ($${first.usage.costUsd.toFixed(4)} billed): ${problem}; then ${messageOf(error)}`,
+        model,
+        first.usage.costUsd,
+        first.usage.total_tokens
+      );
+    }
     console.log(`[callModel] ${model}: retry: ${used(second, roomUsed)}`);
     const billed = first.usage.costUsd + second.usage.costUsd;
     const stillWrong = noAnswer(second, minChars);
