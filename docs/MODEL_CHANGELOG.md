@@ -1,0 +1,253 @@
+# Model changelog
+
+One entry per model revision, newest first. A model revision is any change to which model a role uses or to its call settings (thinking effort, output budget, web search). The procedure is the `rightmind-model-revision` skill in `.claude/skills/`.
+
+Costs are US dollars from `AdvisorJob.totalCostUsd`. "Benchmark" means the bakery challenge in `benchmarks/bakery-second-site.md` unless another is named. One run is one run: read every measured figure as n = 1.
+
+## Template
+
+```markdown
+## YYYY-MM-DD — <revision name> — <live | rolled back YYYY-MM-DD | superseded>
+
+- **Commits:** <feat> / <merge>; revert <hash> if rolled back
+- **Image:** <id>, deployed <time>Z. **Rollback tag:** `rightmind_app:rollback-…` → <id>
+- **Why:** <one line>. Review: <path to report>
+
+### What changed
+| Strategy | Role | Tier | Was | Now |
+Settings: <effort, budgets, search, anything in llm.ts>
+
+### Evidence before deploy
+- Free checks: <tsc, eslint, tests n/n, check:models result>
+- Privacy check: <n/n, cost> or "not run"
+- Paid checks: <job id, cost, result> or "not run"
+
+### Measured effect
+| Strategy | Tier | Before: cost, time, job | After: cost, time, job |
+Failures and retries: <from the [callModel] lines>
+
+### Analysis change
+<Did the advice change? How much, against run-to-run noise? The blind judge's verdict. Link to the comparison report.>
+
+### Known issues and follow-ups
+```
+
+---
+
+## 2026-11-29 — H-swaps-3: the quality-first roster — live
+
+- **Commits:** `2cb9580` / `d6b7ee4`
+- **Image:** `3d3b6491`, deployed 2026-11-29 10:34Z. **Rollback tag:** `rightmind_app:rollback-20261129-pre-swaps3` → `c377da87`
+- **Why:** the user asked for the strongest models on the premium tier, and the swaps-2 roster needed more room than 8,192 tokens. Review: `/root/reports/rightmind-model-review-2.md`
+
+### What changed
+Against the roster that was live (the July roster with the H1 stopgap). Premium:
+
+| Strategy | Role | Was | Now |
+|---|---|---|---|
+| Consensus Board | Risk Analyst | `anthropic/claude-opus-5` | `anthropic/claude-opus-5.5` |
+| | Growth Strategist | `openai/gpt-5.6-terra` | `openai/gpt-6.2-sol` |
+| | Operations Manager | `google/gemini-3.5-flash-lite` | `google/gemini-4-hydrogen` |
+| | Technical Feasibility Assessor | `deepseek/deepseek-r1-0528` | `deepseek/deepseek-v4.1-flash-1017` |
+| | Second-Order Effects Analyst | `x-ai/grok-4.3` | unchanged |
+| | Judge | `anthropic/claude-opus-5` | `google/gemini-4-neon` |
+| Deep Dive | Manager | `openai/gpt-5.6-terra` | `openai/gpt-6.2-astra` |
+| | Specialist Worker | `google/gemini-3.5-flash-lite` | `google/gemini-4-neon` |
+| | Judge | `openai/gpt-5.6-terra` | `anthropic/claude-opus-5.5` |
+| Stress Tester | Proposer, Refiner | `anthropic/claude-opus-5` | `anthropic/claude-fable-5.2` |
+| | Devil's Advocate | `x-ai/grok-4.3` | `google/gemini-4-neon` |
+| | Judge | `openai/gpt-5.6-terra` | `openai/gpt-6.2-astra` |
+| Round Table | Market Strategist | `openai/gpt-5.6-terra` | `openai/gpt-6.2-sol` |
+| | Financial Analyst | `anthropic/claude-opus-5` | `anthropic/claude-opus-5.5` |
+| | Industry Expert | `google/gemini-3.5-flash-lite` | `google/gemini-4-hydrogen` |
+| | Human Factors Analyst | `deepseek/deepseek-r1-0528` | `deepseek/deepseek-v4.1-flash-1017` |
+| | Contrarian | `x-ai/grok-4.3` | unchanged |
+| | Judge | `anthropic/claude-opus-5` | `google/gemini-4-neon` |
+| All Angles | Meta-Judge | `anthropic/claude-opus-5` | `anthropic/claude-fable-5.2` |
+| Follow-up | | `openai/gpt-5.6-terra` | `google/gemini-4-neon` |
+| Refine | | `google/gemini-3.1-flash-lite` | `google/gemini-3.5-flash-lite` |
+
+Dragon: the H-swaps roster (see that entry), with Hy4 thinking off.
+
+Settings:
+- Everything in the H-swaps and H-swaps-2 entries: judges do not search; JSON calls require JSON support; the reply check and its one retry.
+- Default `max_tokens` 8,192 → 16,384. Stress Tester proposer and refiner 20,480. Deep Dive workers, judges and the Meta-Judge 32,768. DeepSeek V4.1 Flash at least 24,576. Retry ceiling 65,536.
+- Thinking effort: `medium` for Fable 5.2, Opus 5.5, Neon, Astra, Sol, Hydrogen and MiniMax M3.1 Flash; `high` for the first four when they judge; `low` for DeepSeek V4.1 Flash and Grok 4.3; off for Hy4.
+- Every reply is logged with its thinking tokens and searches.
+
+### Evidence before deploy
+- Free checks: tsc 0, eslint 0, tests 185/185, `check:models` 14 models, 0 dead, 1 warning (Grok 4.3, one provider)
+- Privacy check: 10/10, $0.0059 (`handoffs/privacy-out/`). Fable 5.2, Neon, Astra and Hydrogen at high are served with `data_collection: "deny"`; JSON mode works for Fable, Astra and Hydrogen
+- Paid checks: none before deploy. Fable 5.2 and Neon had written one word each for us
+
+### Measured effect
+**To be filled in from RELEASE's re-run** (`handoffs/RELEASE-H-swaps-3.md`): cost and time per strategy against the old-roster baseline (premium Consensus Board $1.16, 298 s, `7edd7f21`; Dragon Consensus Board $0.11, 140 s, `6e13a93b`; Dragon Deep Dive $0.21, 192 s, `25a6a974`), and failures and retries from the `[callModel]` lines.
+
+### Analysis change
+**To be filled in from `/root/reports/rightmind-bakery-compare.md`**, section "Old roster vs new (swaps-3): what changed", and the blind judge's verdict.
+
+### Known issues and follow-ups
+- Consensus Board and Round Table judges (Neon) share a lab with one panellist (Hydrogen). No judge is a panellist's own model any more.
+- Hydrogen and Sol panel seats run at `medium`. `high` scores better on public benchmarks and needs about 30,000 tokens of room on a seat that searches; decide from the log lines.
+- No prompt tells the models today's date. Three of seven benchmark reports reasoned from the wrong year, on old and new rosters alike.
+- The strategy page's cost and time estimates predate this roster.
+
+---
+
+## 2026-11-28 — H-swaps-2: swaps re-applied with a reply check — rolled back 2026-11-29
+
+- **Commits:** `1cb47be` / `6f0a27d`; reverted in `0c757c4`
+- **Image:** `560cfd30`, deployed 2026-11-28 23:52Z, rolled back 2026-11-29 09:20Z. Kept as `rightmind_app:swaps2-20261129`. **Rollback tag:** `rightmind_app:rollback-20261128-pre-swaps2` → `55d73b0f`
+- **Why:** the H-swaps roster again, with the empty-worker failure fixed. Review: `/root/reports/rightmind-model-review.md`; cause measured in `docs/KNOWLEDGE_BASE.md` §19
+
+### What changed
+The H-swaps roster (next entry), plus:
+
+| Setting | Was | Now |
+|---|---|---|
+| A reply that is empty, ends on a tool call, or is under 1,500 characters | stored as the answer | retried once, then the job fails naming the model |
+| Retry after running out of room | none | double `max_tokens` (to 32,768) and the model's least thinking |
+| `tencent/hy4` thinking | high | off |
+| Deep Dive workers `max_tokens` | 8,192 | 16,384 |
+
+### Evidence before deploy
+- Free checks: tsc 0, eslint 0, tests 140/140, `check:models` 0 dead, 1 warning (Grok 4.3, one provider)
+- Privacy check: not run
+- Paid checks: seven direct calls reproducing the Hy4 failure, $0.69 (`handoffs/repro-out/`)
+
+### Measured effect
+| Strategy | Tier | Before (old roster, 2026-11-29) | After |
+|---|---|---|---|
+| Consensus Board | premium | $1.16, 298 s, `7edd7f21` | $1.00, 182 s, `39cb28a0` |
+| Consensus Board | Dragon | $0.11, 140 s, `6e13a93b` | $0.22, 190 s, `736eb000` |
+| Deep Dive | Dragon | $0.21, 192 s, `25a6a974` (one of four workers empty) | $0.27, 214 s, `94c2671e` (all four answered, 17k–34k characters) |
+| All Angles | Dragon | not run | $1.61, 589 s, `4d35332b` |
+
+Failures and retries: no job failed. In the Dragon All Angles, DeepSeek V4.1 Flash needed the retry three times in one Stress Tester and Kimi K2.6 twice in one Round Table. Answers from Opus 5.5, DeepSeek and MiniMax were cut off at 8,192 tokens. Every retry succeeded. **Rolled back under the stop rule** (a model retried twice in one job).
+
+### Analysis change
+Against the old roster on the benchmark (`/root/reports/rightmind-bakery-compare.md`):
+- Consensus Board, premium and Dragon: the advice did not change. Numbers and action lists moved no more than they do between two runs of the same models.
+- Deep Dive: the advice reversed, from "open a shop next spring" to "no full shop; pilot a kiosk". The old run was written with its financial worker missing, so most of the reversal is that failure, not the models.
+- Blind judge: **to be filled in** when the judging has run.
+
+### Known issues and follow-ups
+- The roster needs more room than 8,192 tokens: fixed in H-swaps-3.
+- Premium Stress Tester, Round Table, Deep Dive and All Angles were never run on this roster.
+
+---
+
+## 2026-11-28 — H-swaps: the model review's recommendations — rolled back after 9 minutes
+
+- **Commits:** `40d516c` / `612f3f2`; reverted in `551cc66`
+- **Image:** `0cb4c4f3`, deployed 2026-11-28 22:03Z, rolled back 22:12Z. Kept as `rightmind_app:swaps-20261128`. **Rollback tag:** `rightmind_app:rollback-20261128-pre-swaps` → `55d73b0f`
+- **Why:** most premium pins had a better successor and four Dragon models were down to one to three providers. Review: `/root/reports/rightmind-model-review.md`
+
+### What changed
+| Tier | Was | Now | Roles |
+|---|---|---|---|
+| premium | `anthropic/claude-opus-5` | `anthropic/claude-opus-5.5` | Risk Analyst, Proposer, Refiner, Financial Analyst, Consensus Board and Round Table judges, Meta-Judge |
+| premium | `openai/gpt-5.6-terra` | `openai/gpt-6.2-sol` | Growth Strategist, Market Strategist, Deep Dive manager, Deep Dive and Stress Tester judges |
+| premium | `google/gemini-3.5-flash-lite` | `google/gemini-4-hydrogen` | Operations Manager, Specialist Worker, Industry Expert |
+| premium | `deepseek/deepseek-r1-0528` | `deepseek/deepseek-v4.1-flash-1017` | Technical Feasibility Assessor, Human Factors Analyst |
+| premium | `x-ai/grok-4.3` | `google/gemini-4-neon` | Stress Tester Devil's Advocate only |
+| premium | `google/gemini-3.1-flash-lite` | `google/gemini-3.5-flash-lite` | Refine |
+| premium | `openai/gpt-5.6-terra` | `google/gemini-4-hydrogen` | Follow-up |
+| Dragon | `deepseek/deepseek-r1-0528` | `deepseek/deepseek-v4.1-flash-1017` | Risk Analyst, Proposer, Refiner, Financial Analyst; follow-up on Dragon jobs |
+| Dragon | `minimax/minimax-m3` | `minimax/minimax-m3.1-flash` | Growth Strategist, Market Strategist, Deep Dive manager |
+| Dragon | `tencent/hy3` | `tencent/hy4` | Operations Manager, Specialist Worker, Industry Expert |
+| Dragon | `bytedance-seed/seed-2.0-mini` | `xiaomi/mimo-v2.6-pro` | Technical Feasibility Assessor, Human Factors Analyst |
+| Dragon | `moonshotai/kimi-k2.5` | `moonshotai/kimi-k2.6` | Second-Order Effects Analyst, Devil's Advocate, Contrarian |
+
+Settings: judges stopped searching the web; JSON calls require a provider with JSON support and send no temperature; thinking effort is set per model (`MODEL_EFFORT`), at each model's own default; follow-ups use a Dragon model on Dragon jobs.
+
+### Evidence before deploy
+- Free checks: tests 130/130, eslint 0, `check:models` 0 dead, 1 warning
+- Privacy check: not run
+- Paid checks: none before deploy. No model had been run on a RightMind prompt
+
+### Measured effect
+| Run | Result |
+|---|---|
+| Smart Refine | passed, cents |
+| Dragon Consensus Board `16ea0e61` | $0.32, 145 s. All five answered; two answers were short (2,914 and 4,049 characters) |
+| Dragon Deep Dive `e4ab1735` | $0.53, 211 s. **All five Hy4 workers returned 85 to 319 characters. The job ended `DONE`** |
+
+Total paid: $0.85. Premium was not run.
+
+### Analysis change
+Not compared at the time. `16ea0e61` was later used as the second run of the swaps-2 Dragon models, to measure run-to-run noise.
+
+### Known issues and follow-ups
+- A thinking model can spend all of `max_tokens` thinking, and the old `callModel` stored whatever text it had as the answer. Fixed in H-swaps-2.
+- This revision changed 33 pins and four call settings at once, with no baseline. The skill's steps 2, 4 and 6 exist because of it.
+
+---
+
+## 2026-11-28 — H1: stopgap for a dead model — superseded
+
+- **Commits:** `d14a051` / `881261a`
+- **Image:** `55d73b0f`, deployed 2026-11-28 10:05Z. **Rollback tag:** `rightmind_app:rollback-20261128-pre-r1` → `00e04fdf`
+- **Why:** `deepseek/deepseek-r1` lost its last OpenRouter provider on 2026-11-18. Premium Consensus Board, Round Table and All Angles would have failed with no file attached. Found by the model review, ten days later: `/root/agents/rightmind/handoffs/RESEARCH-H-urgent-deepseek-r1.md`
+
+### What changed
+| Strategy | Role | Tier | Was | Now |
+|---|---|---|---|---|
+| Consensus Board | Technical Feasibility Assessor | premium | `deepseek/deepseek-r1` | `deepseek/deepseek-r1-0528` |
+| Round Table | Human Factors Analyst | premium | `deepseek/deepseek-r1` | `deepseek/deepseek-r1-0528` |
+
+Settings: the swap applied when a file is attached became tier-aware, so a Dragon job stays on Dragon-priced models.
+
+### Evidence before deploy
+- Free checks: tests 88/88, eslint 0. OpenRouter listed 0 endpoints for the old ID and 3 for the new
+- Privacy check: not run
+- Paid checks: skipped; not approved at the time
+
+### Measured effect
+First measured on 2026-11-29, as the "old roster" baseline: premium Consensus Board $1.16, 298 s (`7edd7f21`); Dragon Consensus Board $0.11, 140 s (`6e13a93b`); Dragon Deep Dive $0.21, 192 s (`25a6a974`).
+
+Failures: in `25a6a974` one Hy3 worker returned 164 characters from 8,636 output tokens, and the job ended `DONE`. Hy3 was not changed by this revision; the failure had been possible since July.
+
+### Analysis change
+None expected: one model, in one seat of two strategies. Not compared.
+
+### Known issues and follow-ups
+- No user job failed: production had no job in the 21 days before the fix.
+- `scripts/check-models.mjs` was added the same day (`289f2af`) so the next removal is caught by a free check.
+
+---
+
+## 2026-07-30 — The July roster and the Dragon tier — superseded
+
+- **Commits:** `1d372d5` (roster and Grok as a fifth provider), `78ffc13` (Dragon tier), docs `2407e48`, `ce91b4a`
+- **Image and rollback tag:** not recorded
+- **Why:** a refresh of every pin, a fifth lab on the panels, and a cheaper open-weight roster. Recorded in `docs/KNOWLEDGE_BASE.md` §14–15
+
+### What changed
+Premium after the change:
+
+| Model | Roles |
+|---|---|
+| `anthropic/claude-opus-5` | Risk Analyst, Proposer, Refiner, Financial Analyst, Consensus Board and Round Table judges, Meta-Judge |
+| `openai/gpt-5.6-terra` | Growth Strategist, Market Strategist, Deep Dive manager, Deep Dive and Stress Tester judges, follow-up |
+| `google/gemini-3.5-flash-lite` | Operations Manager, Specialist Worker, Industry Expert |
+| `deepseek/deepseek-r1` | Technical Feasibility Assessor, Human Factors Analyst |
+| `x-ai/grok-4.3` | Second-Order Effects Analyst, Devil's Advocate, Contrarian |
+| `google/gemini-3.1-flash-lite` | Refine |
+
+Dragon, new: `deepseek/deepseek-r1-0528`, `minimax/minimax-m3`, `tencent/hy3`, `bytedance-seed/seed-2.0-mini`, `moonshotai/kimi-k2.5`, with `z-ai/glm-5.2` as every judge.
+
+Settings: default `max_tokens` 4,096 → 8,192, because Opus 5 thinks by default.
+
+### Evidence before deploy
+Not recorded in the form used here.
+
+### Measured effect
+One Consensus Board on each tier, same challenge (not the benchmark): premium $0.90, 503 s, 112,615 tokens; Dragon $0.06. The two Opus 5 calls were 95% of the premium bill.
+
+### Analysis change
+"Report quality has not been formally compared" (`KNOWLEDGE_BASE.md` §15).
+
+### Known issues and follow-ups
+- No check that pinned IDs stayed served. `deepseek/deepseek-r1` died on 2026-11-18.
+- Judges searched the web: the premium judge read 57,580 input tokens for about 17,100 of panel text.
