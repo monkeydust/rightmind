@@ -759,3 +759,12 @@ Rule: the largest answer measured in that kind of seat, plus half, doubled becau
 - A call is billed for the tokens it produces, not for its room. A model that fills its thinking share is the cost risk: for a Fable seat at medium and 20,480 tokens that is up to $0.41 per search step.
 - Not applied: high effort on the Hydrogen and Sol panel seats (41.1 → 51.0 and 52.4 → 54.8 on the Artificial Analysis index). A search seat at high needs about 30,000 tokens to be safe. Raise it where the log lines show room.
 - Not applied: a cap on searches per call (`max_uses` on the web search tool). Searches drive input tokens: 99,355 for the Opus 5.5 Risk Analyst, $0.61 of a $1.00 job.
+
+---
+
+## 21. Changing models: the procedure and the log (2026-11-29)
+
+- **Every model change follows the `rightmind-model-revision` skill**: `.claude/skills/rightmind-model-revision/SKILL.md`. It covers the review, the privacy check, a baseline and a re-run of the benchmark set, the comparison against run-to-run noise, the blind judge, and the log entry. `monthly-review.md` beside it is the monthly review procedure.
+- **Every revision is logged in `docs/MODEL_CHANGELOG.md`**, newest first, including the ones that were rolled back. Read it before proposing a change: it records what each roster cost, what failed, and whether the advice on the benchmark moved.
+- **`benchmarks/`** holds the fixed, synthetic challenges that are run before and after each revision. A challenge file is never edited.
+- **`scripts/model-revision/`**: `privacy-check.mjs` (are these models served to us), `export-report.py` (one benchmark job's report, from a database backup; refuses any non-benchmark job), `call-tokens.py` (per-call numbers for sizing budgets), `blind-judge.mjs` (pairwise judging in both orders, capped at $2). The paid ones are capped in code and are run by RELEASE.

@@ -1,0 +1,1 @@
+We run a 12-person bakery in Leeds and are considering opening a second shop in Harrogate next spring. Turnover is £780k with 9% net margin, and we have £120k cash. Should we, and if so how should we de-risk it?
