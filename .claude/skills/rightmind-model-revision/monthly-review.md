@@ -21,7 +21,7 @@ The weekly check exists because a model can vanish between reviews: `deepseek/de
 2. **What changed since the last entry in `docs/MODEL_CHANGELOG.md`.** For each lab on the roster and each lab considered last time, read the release notes and OpenRouter's model list for: new models, price changes, shutdown dates, changed defaults (thinking effort especially).
 3. **Re-run the review** (step 1 of `SKILL.md`) for every role. Reuse last month's report as the starting point and re-read every figure you repeat: benchmark tables change, and a number without this month's date is not evidence.
 4. **Read production's health for free.** Ask RELEASE for:
-   - the `[callModel]` lines since the last review that contain `Retrying once` or `cut off at max_tokens`, counted by model;
+   - the `[callModel]` lines since the last review that contain `Retrying once`, `cut off at max_tokens` or `seat dropped`, counted by model. **A model that drops seats is failing in production while jobs still finish**, so count it as carefully as a failure;
    - the count of stored responses under 1,500 characters with more than 2,000 completion tokens, by model (numbers only).
    A seat that retries or is cut short often is a reason for a settings revision even when no model changes.
 5. **Decide.** One of:

@@ -246,6 +246,23 @@ function sourcesFrom(annotations: unknown): Source[] {
   return sources;
 }
 
+/**
+ * A call that was made twice and still gave no answer. Both attempts were
+ * billed; the amounts are carried here so a caller that goes on without the
+ * answer can still account for them.
+ */
+export class ModelCallError extends Error {
+  constructor(
+    message: string,
+    readonly model: string,
+    readonly billedUsd: number,
+    readonly tokens: number
+  ) {
+    super(message);
+    this.name = "ModelCallError";
+  }
+}
+
 type ModelReply = LLMResponse & { _durationMs: number; _reasoningTokens?: number; _searches?: number };
 
 /** Why a reply cannot be used as an answer, or null if it can. */
@@ -440,8 +457,11 @@ export async function callModel(
     const billed = first.usage.costUsd + second.usage.costUsd;
     const stillWrong = noAnswer(second, minChars);
     if (stillWrong) {
-      throw new Error(
-        `${model} gave no usable answer in 2 attempts ($${billed.toFixed(4)} billed): ${stillWrong}`
+      throw new ModelCallError(
+        `${model} gave no usable answer in 2 attempts ($${billed.toFixed(4)} billed): ${stillWrong}`,
+        model,
+        billed,
+        first.usage.total_tokens + second.usage.total_tokens
       );
     }
     // Both attempts were billed.

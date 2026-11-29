@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { RunLog, callRecord, parseSources, RUN_NOTES_HEADING } from "../run-log";
+import { RunLog, callRecord, parseSources, missingSeatNotice, RUN_NOTES_HEADING } from "../run-log";
 
 const SOURCES = [
   { url: "https://www.gov.uk/national-minimum-wage-rates", title: "National Minimum Wage rates" },
@@ -105,5 +105,44 @@ describe("RunLog: the report says when it was built on a cut-short answer", () =
       attempts: 2,
       finishReason: "length",
     });
+  });
+});
+
+describe("RunLog: a seat missing from a panel", () => {
+  const REPORT = "# Executive Briefing\n\nProceed with a pilot.\n";
+
+  it("puts one fixed line at the very top of the report, marked as added by RightMind", () => {
+    const run = new RunLog();
+    run.dropSeat("Risk Analyst", 2);
+
+    expect(run.withNotes(REPORT)).toBe(
+      "> **Note added by RightMind, not written by the advisors:** Risk Analyst did not answer, so this report was written without that advisor's view.\n\n" +
+        REPORT
+    );
+    expect(run.missingSeats()).toEqual(["Risk Analyst"]);
+  });
+
+  it("stores the seat as dropped, with the attempts it took", () => {
+    expect(new RunLog().dropSeat("Risk Analyst", 2)).toEqual({ sources: null, attempts: 2, finishReason: "dropped" });
+    expect(new RunLog().dropSeat("Risk Analyst", 1).attempts).toBe(1);
+  });
+
+  it("keeps the missing seat at the top and cut-short answers at the end", () => {
+    const run = new RunLog();
+    run.dropSeat("Risk Analyst", 2);
+    run.record("Growth Strategist", 1, { finishReason: "length" });
+    const out = run.withNotes(REPORT);
+
+    expect(out.startsWith("> **Note added by RightMind")).toBe(true);
+    expect(out.indexOf("# Executive Briefing")).toBeLessThan(out.indexOf(RUN_NOTES_HEADING));
+    expect(out.trimEnd().endsWith("was written from an incomplete analysis there.")).toBe(true);
+  });
+
+  it("names a seat once however often it is dropped, and reads naturally for two", () => {
+    const run = new RunLog();
+    run.dropSeat("Risk", 2);
+    run.dropSeat("Risk", 2);
+    expect(run.missingSeats()).toEqual(["Risk"]);
+    expect(missingSeatNotice(["Risk", "Ops"])).toContain("Risk and Ops did not answer");
   });
 });
