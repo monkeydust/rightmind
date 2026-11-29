@@ -46,10 +46,31 @@ export function parseSources(stored: string | null | undefined): Source[] {
 
 export const RUN_NOTES_HEADING = "## Run notes";
 
+/** Stored as an agent response's finishReason when its seat was dropped from a panel. */
+export const DROPPED = "dropped";
+
+/** The line put at the very top of a report written with a seat missing. */
+export function missingSeatNotice(roles: string[]): string {
+  const who = roles.length === 1 ? roles[0] : `${roles.slice(0, -1).join(", ")} and ${roles.at(-1)}`;
+  return `> **Note added by RightMind, not written by the advisors:** ${who} did not answer, so this report was written without that advisor's view.`;
+}
+
 /** One job's calls. Make one per orchestrator run. */
 export class RunLog {
   private cutShort: string[] = [];
   private reportCutShort = false;
+  private missing: string[] = [];
+
+  /** A seat that gave no answer and was left out. Returns the columns to store for it. */
+  dropSeat(role: string, attempts: number): CallRecord {
+    if (!this.missing.includes(role)) this.missing.push(role);
+    return { sources: null, attempts, finishReason: DROPPED };
+  }
+
+  /** Roles left out of this run, in the order they were lost. */
+  missingSeats(): string[] {
+    return [...this.missing];
+  }
 
   /**
    * Remember a call and return the columns to store with it.
@@ -80,14 +101,16 @@ export class RunLog {
 
   /**
    * The report as the user gets it. A clean run returns it unchanged, byte for
-   * byte. Otherwise a section is added at the end, marked as written by the
-   * app, so it cannot be mistaken for the advisors' words.
+   * byte. A missing seat is stated at the very top, where it cannot be missed.
+   * Cut-short answers are listed in a section at the end. Both are marked as
+   * written by the app, so they cannot be mistaken for the advisors' words.
    */
   withNotes(report: string): string {
+    const top = this.missing.length > 0 ? `${missingSeatNotice(this.missing)}\n\n` : "";
     const notes = this.notes();
-    if (notes.length === 0) return report;
+    if (notes.length === 0) return top + report;
     return [
-      report.trimEnd(),
+      top + report.trimEnd(),
       "",
       "---",
       "",

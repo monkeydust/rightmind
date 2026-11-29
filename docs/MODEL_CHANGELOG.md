@@ -34,6 +34,74 @@ Failures and retries: <from the [callModel] lines>
 
 ---
 
+## 2026-11-29 — P2: a panel finishes one seat short — pending deploy
+
+- **Commits:** to be added by RELEASE
+- **Image and rollback tag:** to be added by RELEASE
+- **Why:** when one advisor's model failed, the whole job failed, and the user got nothing for what the other advisors had cost. Decided by MAESTRO on the user's authority: panels only. Plan: `/root/agents/rightmind/handoffs/RESEARCH-P-plan.md`
+
+### What changed
+No model pin and no effort or budget changes. **Which jobs succeed changes**, and what the judge is given when a seat is missing:
+
+| Strategy | One advisor's model fails | Two fail |
+|---|---|---|
+| Consensus Board, Round Table | The job finishes if at least three advisors answered. The judge is told which seat is missing and not to infer its view. The report opens with a line added by RightMind naming the seat | The job fails, naming both |
+| Deep Dive, Stress Tester | The job fails, as before | |
+
+The lost seat's attempts are in the job's cost. It is stored with `finishReason` "dropped" and logged as `[callModel] <model>: seat dropped (…)`.
+
+### Evidence before deploy
+- Free checks: tsc 0, eslint 0, the full test suite (the handoff has the figures): `/root/agents/rightmind/handoffs/RESEARCH-O2-P2-sources-judge-partial.md`
+- Privacy check: not needed; no new model
+- Paid checks: none before deploy
+
+### Measured effect
+**To be filled in after the approved paid check** (one Dragon Consensus Board with one seat forced to a dead model ID, on a smoke container; released together with O2 under one cap of $2): the job's status, cost and time; the first line of the report; whether the judge named the missing perspective and attributed nothing to it.
+
+### Analysis change
+Not compared against a full panel: a report written from four advisors is expected to differ from one written from five. What matters is that it says so. A normal run, with every seat answering, is unchanged by this revision; the tests pin the judge's input and the report byte for byte.
+
+### Known issues and follow-ups
+- A model that is served but fails every time now costs one seat on every panel job without failing any. It shows only in the log and in the monthly review's count of `seat dropped` by model.
+- All Angles is not told separately when one of its children ran a seat short; the child's report says so at its top.
+
+---
+
+## 2026-11-29 — O2: the Consensus Board judge is shown the advisors' sources — pending deploy
+
+- **Commits:** to be added by RELEASE
+- **Image and rollback tag:** to be added by RELEASE
+- **Why:** no benchmark report on any roster cited a source, and the blind judge scored grounding 2 or 3 of 5 on every report but one. The sources existed: OpenRouter returns them with each searching call. The judge, which does not search, never saw them. Plan: `/root/agents/rightmind/handoffs/RESEARCH-O-plan.md`
+
+### What changed
+No model pin and no effort or budget changes. **What the Consensus Board judge is given changes**, on both tiers:
+
+| | Was | Now |
+|---|---|---|
+| Under each advisor's analysis | nothing | "Pages this advisor read:" and a numbered list of page titles, numbered once across the panel. Titles only; no addresses |
+| At the end of the judge's input | nothing | A fixed paragraph: mark a claim with its page number in square brackets, use only listed numbers, write no list of sources yourself |
+| The report | the judge's text | the judge's text, then "Pages the advisors read": the pages whose numbers the judge used, with their addresses, built by code |
+
+With no sources (no advisor searched), the judge's input and the report are exactly as before. Deep Dive, Stress Tester, Round Table and All Angles are unchanged.
+
+### Evidence before deploy
+- Free checks: tsc 0, eslint 0, the full test suite (the handoff has the figures): `/root/agents/rightmind/handoffs/RESEARCH-O2-P2-sources-judge-partial.md`
+- Privacy check: not needed; no new model
+- Paid checks: none before deploy
+
+### Measured effect
+**To be filled in after the approved paid check** (one premium and one Dragon Consensus Board on the benchmark; released together with P2 under one cap of $2), against the same roster's runs of 2026-11-29: premium `eb30bcd6` ($0.93, 176 s) and Dragon `48b0c25d` ($0.19, 125 s). Record: cost and time; the judge's input tokens (10,308 premium, 15,602 Dragon before); how many pages the panel read and how many the report cites; any retry or cut-off.
+
+### Analysis change
+**To be filled in from the comparison** (model-revision skill, step 6): whether the advice changed, against run-to-run noise; whether the cited numbers point at pages that bear on the claim, from reading ten of them; the blind judge's grounding score against 2–3 of 5 before.
+
+### Known issues and follow-ups
+- A number means an advisor's search returned that page. It is not a check that the page supports the claim. The section's own wording says so.
+- The other four strategies still produce reports with no sources (O3).
+- All Angles will need the children's lists renumbered into one before its Meta-Judge can use them.
+
+---
+
 ## 2026-11-29 — H-swaps-3: the quality-first roster — live
 
 - **Commits:** `2cb9580` / `d6b7ee4`

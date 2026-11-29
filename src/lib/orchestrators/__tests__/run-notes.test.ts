@@ -188,3 +188,46 @@ describe("all-angles", () => {
     expect(input).toContain("- The answer from Risk reached its length limit");
   });
 });
+
+describe("consensus-board: the judge is shown the advisors' pages, and the report lists the ones it cites", () => {
+  const GOV = { url: "https://www.gov.uk/wage-rates", title: "Minimum wage rates" };
+  const BID = { url: "https://harrogatebid.example/footfall", title: "Harrogate footfall" };
+  const judgeInput = () => String(callModelMock.mock.calls.find(([model]) => model === "test/judge")![1].at(-1)!.content);
+
+  it("gives the judge exactly the old input when no advisor read a page", async () => {
+    await run(orchestrateParallelAggregate, strategyFor("consensus-board"));
+
+    expect(judgeInput()).toBe(
+      "# Original Challenge\n\nShould we expand?\n\n---\n\n# Advisory Board Analyses\n\n## Risk\n\nAn analysis.\n\n---\n\n## Growth\n\nAn analysis."
+    );
+  });
+
+  it("numbers the pages under each analysis and tells the judge how to refer to them", async () => {
+    quirks["test/Risk"] = { sources: [GOV, BID] };
+    quirks["test/Growth"] = { sources: [BID] };
+    await run(orchestrateParallelAggregate, strategyFor("consensus-board"));
+
+    const input = judgeInput();
+    expect(input).toContain("## Risk\n\nAn analysis.\n\nPages this advisor read:\n[1] Minimum wage rates\n[2] Harrogate footfall\n\n---\n\n## Growth");
+    expect(input).toContain("## Growth\n\nAn analysis.\n\nPages this advisor read:\n[2] Harrogate footfall\n\n---\n\n# How to refer to the pages above");
+    expect(input).not.toContain("https://");
+  });
+
+  it("adds the cited pages to the report, before any run note", async () => {
+    quirks["test/Risk"] = { sources: [GOV, BID], finishReason: "length" };
+    quirks["test/judge"] = { content: "# Final report\n\nWages rise [1]." };
+    const { report } = await run(orchestrateParallelAggregate, strategyFor("consensus-board"));
+
+    expect(report).toContain("- [1] [Minimum wage rates](https://www.gov.uk/wage-rates)");
+    expect(report).not.toContain("harrogatebid");
+    expect(report.indexOf("## Pages the advisors read")).toBeLessThan(report.indexOf("## Run notes"));
+    expect(report.indexOf("Wages rise [1].")).toBeLessThan(report.indexOf("## Pages the advisors read"));
+  });
+
+  it("leaves a report that cites nothing as the judge wrote it", async () => {
+    quirks["test/Risk"] = { sources: [GOV] };
+    const { report } = await run(orchestrateParallelAggregate, strategyFor("consensus-board"));
+
+    expect(report).toBe(REPORT);
+  });
+});

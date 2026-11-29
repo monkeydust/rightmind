@@ -12,6 +12,7 @@
 import { prisma } from "@/lib/db";
 import { callModel, parseJSON, MIN_ANSWER_CHARS, JUDGE_MAX_TOKENS } from "@/lib/llm";
 import { RunLog } from "@/lib/run-log";
+import { droppedSeat, logDroppedSeat, missingSeatsForJudge, panelCanContinue, tooManyDropped, type DroppedSeat } from "./panel";
 import { isJobCancelled, clearCancellation } from "@/lib/cancellation";
 import { onJobComplete, onJobFailed, recordedSpend } from "@/lib/job-complete";
 import { buildUserContent } from "@/lib/file-content";
@@ -110,6 +111,9 @@ export async function orchestrateMultiRoundConsensus({
     const allRoundData: string[] = [];
     let consensusReached = false;
     let roundsCompleted = 0;
+    // Seats whose model failed. A dropped seat sits out the rest of the discussion.
+    const dropped: DroppedSeat[] = [];
+    const isDropped = (role: string) => dropped.some((d) => d.role === role);
 
     for (let round = 1; round <= maxRounds; round++) {
       console.log(`[Job ${jobId}] Round Table: Round ${round}/${maxRounds}`);
@@ -120,8 +124,16 @@ export async function orchestrateMultiRoundConsensus({
       const confidences: number[] = [];
       const disagreementCounts = new Map<string, number>();
 
+      // Who is still at the table when this round starts.
+      const seated = agents.filter((a) => !isDropped(a.role));
+
       const agentPromises = agents.map(async (agent, idx) => {
         const stepIdx = stepOffset + idx;
+        if (isDropped(agent.role)) {
+          allSteps[stepIdx].status = "failed";
+          allSteps[stepIdx].error = "This advisor stopped answering in an earlier round.";
+          return null;
+        }
         allSteps[stepIdx].status = "running";
         allSteps[stepIdx].startedAt = new Date().toISOString();
         await updateProgress(jobId, `round-${round}`, allSteps, round, maxRounds);
@@ -145,7 +157,7 @@ export async function orchestrateMultiRoundConsensus({
               ? `Your confidence last round: ${ownConf.toFixed(2)}`
               : `You did not give a confidence score last round (Round 1 is unscored). Treat your starting confidence as moderate.`;
           const ownOutput = `# Your Own Previous Analysis (Round ${round - 1})\n\n${ownConfLabel}\n\n${prevRound.get(agent.role) || "(no response)"}`;
-          const otherOutputs = agents
+          const otherOutputs = seated
             .filter((a) => a.role !== agent.role)
             .map((a) => {
               const conf = prevConfidences?.get(a.role);
@@ -157,18 +169,49 @@ export async function orchestrateMultiRoundConsensus({
           userMsg = `# Original Challenge\n\n${challenge}\n\n---\n\n${ownOutput}\n\n---\n\n# Other Agents' Analyses (Round ${round - 1})\n\nNote: Each agent's confidence score (0.0–1.0) is shown next to their name.\n\nIMPORTANT — Confidence-weighted debate rules:\n- If YOUR confidence from the previous round was HIGH (≥0.8), you should RESIST changing your position unless presented with compelling new evidence or logic you hadn't considered. Don't cave to social pressure.\n- If YOUR confidence was LOW (<0.6), you should be MORE OPEN to revising your position based on high-confidence arguments from others.\n- A high-confidence disagreement from another agent deserves serious engagement. A low-confidence agreement from another agent should not reinforce your view — it may be uninformed agreement.\n- When you agree with another agent, explicitly state whether you agree for the SAME reasons or DIFFERENT reasons. Same-answer-different-reasoning is a flag, not a consensus.\n\n${otherOutputs}\n\n---\n\nRespond with your structured agree/disagree assessment as valid JSON.`;
         }
 
-        const response = await callModel(
-          resolveTierModel(agent, modelTier, file),
-          [
-            { role: "system", content: prompt },
-            { role: "user", content: await buildUserContent(userMsg, file) },
-          ],
-          {
-            temperature: 0.5,
-            ...(round > 1 ? { json: true } : { minChars: MIN_ANSWER_CHARS }),
-            includeReasoning,
-          }
-        );
+        const model = resolveTierModel(agent, modelTier, file);
+        let response: Awaited<ReturnType<typeof callModel>>;
+        try {
+          response = await callModel(
+            model,
+            [
+              { role: "system", content: prompt },
+              { role: "user", content: await buildUserContent(userMsg, file) },
+            ],
+            {
+              temperature: 0.5,
+              ...(round > 1 ? { json: true } : { minChars: MIN_ANSWER_CHARS }),
+              includeReasoning,
+            }
+          );
+        } catch (error) {
+          // This advisor gave no answer this round. Drop the seat, keep what its
+          // attempts cost, and let the others finish the round.
+          const seat = droppedSeat(agent.role, model, round, error);
+          dropped.push(seat);
+          logDroppedSeat(jobId, seat);
+          await prisma.agentResponse.create({
+            data: {
+              jobId,
+              agentRole: agent.role,
+              agentModel: model,
+              round,
+              phase: `round-${round}`,
+              prompt,
+              response: "",
+              tokens: seat.tokens,
+              costUsd: seat.billedUsd,
+              ...run.dropSeat(agent.role, seat.attempts),
+            },
+          });
+          totalCostUsd += seat.billedUsd;
+          totalTokens += seat.tokens;
+          allSteps[stepIdx].status = "failed";
+          allSteps[stepIdx].error = seat.reason;
+          allSteps[stepIdx].completedAt = new Date().toISOString();
+          await updateProgress(jobId, `round-${round}`, allSteps, round, maxRounds);
+          return null;
+        }
 
         // Save response
         await prisma.agentResponse.create({
@@ -229,7 +272,12 @@ export async function orchestrateMultiRoundConsensus({
         return { role: agent.role, content: response.content };
       });
 
-      const roundResults = await Promise.all(agentPromises);
+      const roundResults = (await Promise.all(agentPromises)).filter((r) => r !== null);
+      // One seat may be missing; more than that, or fewer than three answers, fails the job.
+      if (dropped.length > 0 && !panelCanContinue(agents.length, dropped.length)) {
+        throw tooManyDropped(agents.length, dropped);
+      }
+      const answering = agents.length - dropped.length;
       roundOutputs.push(roundMap);
       confidenceScores.push(confidenceMap);
       roundsCompleted = round;
@@ -246,13 +294,13 @@ export async function orchestrateMultiRoundConsensus({
       // still lists a disagreement, and mean confidence clears the threshold.
       if (round > 1) {
         const allReported =
-          disagreementCounts.size === agents.length && confidences.length === agents.length;
+          disagreementCounts.size === answering && confidences.length === answering;
         const totalDisagreements = [...disagreementCounts.values()].reduce((a, b) => a + b, 0);
         const avgConfidence = confidences.length
           ? confidences.reduce((a, b) => a + b, 0) / confidences.length
           : 0;
         console.log(
-          `[Job ${jobId}] Round ${round}: ${disagreementCounts.size}/${agents.length} stances parsed, ` +
+          `[Job ${jobId}] Round ${round}: ${disagreementCounts.size}/${answering} stances parsed, ` +
             `${totalDisagreements} open disagreements, avg confidence ${avgConfidence.toFixed(2)} (threshold: ${consensusThreshold})`
         );
 
@@ -286,7 +334,10 @@ export async function orchestrateMultiRoundConsensus({
       ? `\n\n**Note:** The discussion stopped early after ${roundsCompleted} rounds because no agent listed any remaining disagreement and mean confidence was at least ${consensusThreshold}.`
       : `\n\n**Note:** The full ${roundsCompleted} rounds completed and agents still listed open disagreements (or some responses could not be parsed). Do not describe this as a consensus unless the content shows one.`;
 
-    const judgeUserMsg = `# Original Challenge\n\n${challenge}\n\n---\n\n${allRoundData.join("\n\n---\n\n")}${consensusNote}`;
+    const missing = missingSeatsForJudge(dropped);
+    const judgeUserMsg =
+      `# Original Challenge\n\n${challenge}\n\n---\n\n${allRoundData.join("\n\n---\n\n")}${consensusNote}` +
+      (missing ? `\n\n---\n\n${missing}` : "");
 
     const judgeResponse = await callModel(
       resolveModelForRole(strategy, judgeRole, modelTier, file),

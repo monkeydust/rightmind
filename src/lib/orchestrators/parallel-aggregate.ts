@@ -8,11 +8,13 @@
 import { prisma } from "@/lib/db";
 import { callModel, MIN_ANSWER_CHARS, JUDGE_MAX_TOKENS } from "@/lib/llm";
 import { RunLog } from "@/lib/run-log";
+import { SourceBook } from "@/lib/source-book";
+import { droppedSeat, logDroppedSeat, missingSeatsForJudge, panelCanContinue, tooManyDropped, type DroppedSeat } from "./panel";
 import { isJobCancelled, clearCancellation } from "@/lib/cancellation";
 import { onJobComplete, onJobFailed, recordedSpend } from "@/lib/job-complete";
 import { buildUserContent } from "@/lib/file-content";
 import { getModelForRole, resolveModelForRole, resolveTierModel } from "@/lib/model-tier";
-import type { StrategyConfig, AgentStepProgress, FileAttachment, ModelTier } from "@/lib/types";
+import type { StrategyConfig, AgentStepProgress, FileAttachment, ModelTier, Source } from "@/lib/types";
 
 interface OrchestrationOptions {
   jobId: string;
@@ -92,8 +94,10 @@ export async function orchestrateParallelAggregate({
     console.log(`[Job ${jobId}] Consensus Board: ${strategy.agents.length} agents running in parallel...`);
     await updateProgress(jobId, "analyse", allSteps);
 
-    const agentResults = await Promise.all(
-      strategy.agents.map(async (agent, idx) => {
+    type Answered = { role: string; content: string; sources?: Source[] };
+    type Lost = { role: string; dropped: DroppedSeat };
+    const settled = await Promise.all(
+      strategy.agents.map(async (agent, idx): Promise<Answered | Lost> => {
         // Mark running
         agentSteps[idx].status = "running";
         agentSteps[idx].startedAt = new Date().toISOString();
@@ -101,14 +105,44 @@ export async function orchestrateParallelAggregate({
 
         const prompt = getPrompt(strategy, agent.role, promptOverrides);
         const model = resolveTierModel(agent, modelTier, file);
-        const response = await callModel(
-          model,
-          [
-            { role: "system", content: prompt },
-            { role: "user", content: await buildUserContent(challenge, file) },
-          ],
-          { temperature: 0.6, minChars: MIN_ANSWER_CHARS, includeReasoning }
-        );
+        let response: Awaited<ReturnType<typeof callModel>>;
+        try {
+          response = await callModel(
+            model,
+            [
+              { role: "system", content: prompt },
+              { role: "user", content: await buildUserContent(challenge, file) },
+            ],
+            { temperature: 0.6, minChars: MIN_ANSWER_CHARS, includeReasoning }
+          );
+        } catch (error) {
+          // This advisor gave no answer. Record the seat as dropped, with what
+          // its attempts cost, and let the others finish. Whether the panel can
+          // go on without it is decided once every seat has settled.
+          const seat = droppedSeat(agent.role, model, 1, error);
+          logDroppedSeat(jobId, seat);
+          await prisma.agentResponse.create({
+            data: {
+              jobId,
+              agentRole: agent.role,
+              agentModel: model,
+              round: 1,
+              phase: "analyse",
+              prompt,
+              response: "",
+              tokens: seat.tokens,
+              costUsd: seat.billedUsd,
+              ...run.dropSeat(agent.role, seat.attempts),
+            },
+          });
+          totalCostUsd += seat.billedUsd;
+          totalTokens += seat.tokens;
+          agentSteps[idx].status = "failed";
+          agentSteps[idx].error = seat.reason;
+          agentSteps[idx].completedAt = new Date().toISOString();
+          await updateProgress(jobId, "analyse", [...agentSteps, judgeStep]);
+          return { role: agent.role, dropped: seat };
+        }
 
         // Save
         await prisma.agentResponse.create({
@@ -139,9 +173,16 @@ export async function orchestrateParallelAggregate({
         await updateProgress(jobId, "analyse", [...agentSteps, judgeStep]);
 
         console.log(`[Job ${jobId}] ${agent.role} done.`);
-        return { role: agent.role, content: response.content };
+        return { role: agent.role, content: response.content, sources: response.sources };
       })
     );
+
+    // One seat may be missing; more than that, or fewer than three answers, fails the job.
+    const dropped: DroppedSeat[] = settled.flatMap((r) => ("dropped" in r ? [r.dropped] : []));
+    if (dropped.length > 0 && !panelCanContinue(strategy.agents.length, dropped.length)) {
+      throw tooManyDropped(strategy.agents.length, dropped);
+    }
+    const agentResults = settled.flatMap((r) => ("dropped" in r ? [] : [r]));
 
     // ───────────────────────────────────────────────────────────────────────
     // PHASE 2: Judge synthesises all outputs
@@ -155,11 +196,23 @@ export async function orchestrateParallelAggregate({
 
     const judgePrompt = getPrompt(strategy, judgeRole, promptOverrides);
 
+    // The judge does not search. It is shown the pages each advisor read, numbered
+    // across the panel, so it can mark which claims rest on which page.
+    const pages = new SourceBook();
+    for (const r of agentResults) pages.add(r.role, r.sources);
+
     const advisorOutputs = agentResults
-      .map((r) => `## ${r.role}\n\n${r.content}`)
+      .map((r) => [`## ${r.role}\n\n${r.content}`, pages.forJudge(r.role)].filter(Boolean).join("\n\n"))
       .join("\n\n---\n\n");
 
-    const judgeUserMessage = `# Original Challenge\n\n${challenge}\n\n---\n\n# Advisory Board Analyses\n\n${advisorOutputs}`;
+    const judgeUserMessage = [
+      `# Original Challenge\n\n${challenge}`,
+      `# Advisory Board Analyses\n\n${advisorOutputs}`,
+      pages.instruction(),
+      missingSeatsForJudge(dropped),
+    ]
+      .filter(Boolean)
+      .join("\n\n---\n\n");
 
     const judgeResponse = await callModel(
       resolveModelForRole(strategy, judgeRole, modelTier, file),
@@ -201,7 +254,7 @@ export async function orchestrateParallelAggregate({
       data: {
         status: "DONE",
         // A cut-short answer anywhere in the run is stated at the end of the report.
-        report: run.withNotes(judgeResponse.content),
+        report: run.withNotes(pages.withSources(judgeResponse.content)),
         completedAt: new Date(),
         totalCostUsd,
         totalTokens,
