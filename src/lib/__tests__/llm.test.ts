@@ -1,6 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import {
   callModel,
+  ModelCallError,
+  transientBackoffMs,
   todayLine,
   effortFor,
   MIN_ANSWER_CHARS,
@@ -111,6 +113,161 @@ describe("callModel: a reply that is not an answer", () => {
 
     expect((await ask()).content).toBe("Yes.");
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("callModel: a transient failure", () => {
+  const ANSWER = "## Analysis\n" + "Rent, rates and staffing, with sources. ".repeat(40);
+  const ok = (content: string, finish_reason = "stop", cost = 0.1) => ({
+    ok: true,
+    json: async () => ({
+      id: "gen-1",
+      model: "lab/model",
+      choices: [{ message: { content }, finish_reason }],
+      usage: { prompt_tokens: 1000, completion_tokens: 9000, total_tokens: 10000, cost },
+    }),
+  });
+  const http = (status: number, text = '{"error":{"message":"The operation was aborted"}}') => ({
+    ok: false,
+    status,
+    text: async () => text,
+  });
+  const bodies = () => fetchMock.mock.calls.map((c) => c[1].body);
+
+  /** Run a call to its end, letting the backoff pass. Resolves to the reply or the error. */
+  async function settle(options: Parameters<typeof callModel>[2] = {}, model = "lab/model") {
+    const outcome = callModel(model, messages, { apiKey: "test-key", ...options }).then(
+      (reply) => ({ reply, error: undefined }),
+      (error: Error) => ({ reply: undefined, error })
+    );
+    await vi.advanceTimersByTimeAsync(5000);
+    return outcome;
+  }
+
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it.each([502, 503, 504])("retries HTTP %i once with the same request, and returns the answer", async (status) => {
+    fetchMock.mockResolvedValueOnce(http(status)).mockResolvedValueOnce(ok(ANSWER));
+
+    const { reply } = await settle({ minChars: MIN_ANSWER_CHARS });
+
+    expect(reply?.content).toBe(ANSWER);
+    expect(reply?.attempts).toBe(2);
+    expect(reply?.usage.costUsd).toBeCloseTo(0.1);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(bodies()[1]).toBe(bodies()[0]);
+  });
+
+  it("retries a network error once", async () => {
+    fetchMock.mockRejectedValueOnce(new TypeError("fetch failed")).mockResolvedValueOnce(ok(ANSWER));
+
+    const { reply } = await settle();
+
+    expect(reply?.content).toBe(ANSWER);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("retries a reply whose body broke off, and a gateway error reported inside a 200", async () => {
+    fetchMock
+      .mockResolvedValueOnce({ ok: true, json: async () => { throw new SyntaxError("Unexpected end of JSON input"); } })
+      .mockResolvedValueOnce(ok(ANSWER));
+    expect((await settle()).reply?.content).toBe(ANSWER);
+
+    fetchMock
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ error: { code: 502, message: "Provider returned error" } }) })
+      .mockResolvedValueOnce(ok(ANSWER));
+    expect((await settle()).reply?.content).toBe(ANSWER);
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+  });
+
+  it("waits 2 to 5 seconds before the retry, and not at all before a first attempt", async () => {
+    for (const [random, waitMs] of [[0, 2000], [0.5, 3500], [0.9999999, 5000]] as const) {
+      vi.spyOn(Math, "random").mockReturnValue(random);
+      expect(transientBackoffMs()).toBe(waitMs);
+    }
+    vi.spyOn(Math, "random").mockReturnValue(0);
+    fetchMock.mockResolvedValueOnce(http(504)).mockResolvedValueOnce(ok(ANSWER));
+
+    const pending = callModel("lab/model", messages, { apiKey: "test-key" });
+    await vi.advanceTimersByTimeAsync(1999);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    await pending;
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([400, 401, 402, 403, 404, 408, 429, 500])("does not retry HTTP %i", async (status) => {
+    fetchMock.mockResolvedValue(http(status, "refused"));
+
+    const { error } = await settle();
+
+    expect(error?.message).toBe(`OpenRouter API error (${status}): refused`);
+    expect(error).not.toBeInstanceOf(ModelCallError);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not retry an error reported inside a 200 that is not a gateway failure", async () => {
+    fetchMock.mockResolvedValue({ ok: true, json: async () => ({ error: { code: 400, message: "bad request" } }) });
+
+    expect((await settle()).error?.message).toBe("OpenRouter Error: bad request");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("stops after two attempts when the retry fails the same way, and keeps the error text", async () => {
+    fetchMock.mockResolvedValue(http(504));
+
+    const { error } = await settle();
+
+    expect(error).toBeInstanceOf(ModelCallError);
+    expect(error?.message).toBe(
+      'lab/model failed in 2 attempts ($0.0000 billed): OpenRouter API error (504): {"error":{"message":"The operation was aborted"}}'
+    );
+    expect((error as ModelCallError).billedUsd).toBe(0);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("gives up with the 4xx as it is when the retry is refused", async () => {
+    fetchMock.mockResolvedValueOnce(http(503)).mockResolvedValueOnce(http(404, "No endpoints found"));
+
+    expect((await settle()).error?.message).toBe("OpenRouter API error (404): No endpoints found");
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not retry again when the retry of a 504 comes back with no answer: two attempts in all", async () => {
+    fetchMock.mockResolvedValueOnce(http(504)).mockResolvedValue(ok("", "length", 0.09));
+
+    const { error } = await settle({ minChars: MIN_ANSWER_CHARS });
+
+    expect(error).toBeInstanceOf(ModelCallError);
+    expect(error?.message).toContain("lab/model gave no usable answer in 2 attempts ($0.0900 billed): ");
+    expect((error as ModelCallError).billedUsd).toBeCloseTo(0.09);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not retry again when the retry of an empty reply hits a 504, and still reports what was billed", async () => {
+    fetchMock.mockResolvedValueOnce(ok("", "length", 0.09)).mockResolvedValue(http(504));
+
+    const { error } = await settle();
+
+    expect(error).toBeInstanceOf(ModelCallError);
+    expect(error?.message).toContain("gave no usable answer in 2 attempts ($0.0900 billed)");
+    expect(error?.message).toContain("then OpenRouter API error (504)");
+    expect((error as ModelCallError).billedUsd).toBeCloseTo(0.09);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("logs the retry with the model and the status, and nothing from the error body", async () => {
+    vi.spyOn(Math, "random").mockReturnValue(0);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    fetchMock.mockResolvedValueOnce(http(504, "body text that stays out of the log")).mockResolvedValueOnce(ok(ANSWER));
+
+    await settle();
+
+    expect(warn.mock.calls.map((c) => c[0])).toEqual(["[callModel] lab/model: HTTP 504. Retrying once after 2.0s."]);
   });
 });
 

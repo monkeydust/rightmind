@@ -2,7 +2,7 @@
 
 A scheduled pass over the roster. It is free unless it recommends a change; a change then follows `SKILL.md` in this folder, step by step.
 
-**Scheduled since 2026-11-29** (`scripts/ops/`, installed in the host's crontab by RELEASE): the free ID check runs daily at 06:00 UTC and emails the owner when a pinned model is dead; this review runs headless at 07:00 UTC on the 1st and emails its short answer. MAESTRO can still assign a run to RESEARCH by hand at any time.
+**Scripts exist, nothing is scheduled** (`scripts/ops/`, as of 2026-11-29: the owner declined to install the crontab lines). Once installed, the free ID check would run daily at 06:00 UTC and email the owner when a pinned model is dead, and this review would run headless at 07:00 UTC on the 1st and email its short answer. Until then both run only when someone starts them. MAESTRO can still assign a run to RESEARCH by hand at any time.
 
 **When this runs headless**, nobody can be asked anything. The script gives the session the ID check's output and the log counts as text. Wherever a step below says to ask RELEASE or tell MAESTRO, the headless run uses those facts and writes a "For MAESTRO's board" section in the report instead.
 
@@ -10,7 +10,7 @@ A scheduled pass over the roster. It is free unless it recommends a change; a ch
 
 | Check | How often | Cost | What it catches |
 |---|---|---|---|
-| `npm run check:models` | Before every release, and daily by `scripts/ops/daily-model-check.sh` | Free | A pinned model that has lost its providers, or has only one left |
+| `npm run check:models` | Before every release, and daily by `scripts/ops/daily-model-check.sh` once its cron line is installed | Free | A pinned model that has lost its providers, or has only one left |
 | This review | Monthly | Free; a change costs what `SKILL.md` says | Better successors, price changes, a roster drifting out of date |
 
 The daily check exists because a model can vanish between reviews: `deepseek/deepseek-r1` was gone for ten days before anyone looked.
@@ -52,4 +52,6 @@ The daily check exists because a model can vanish between reviews: `deepseek/dee
 
 1. A dead model emails the owner, the same day, from the daily check. No action is taken automatically.
 2. The monthly run starts automatically and is research only.
+
+Decisions 1 and 2 describe the scripts. They take effect only when the crontab lines are installed, which the owner declined on 2026-11-29.
 3. Benchmark runs for a recommended revision are still approved one revision at a time; there is no standing monthly budget.
