@@ -4,7 +4,7 @@ Two jobs that run from the host's crontab. Neither changes the app, its database
 
 | Script | When (UTC) | What it does | Cost |
 |---|---|---|---|
-| `daily-model-check.sh` | 06:00 every day | Runs the free model-ID check in the app container, appends one line to `/root/reports/model-check.log`, and emails when a pinned model is dead | Free |
+| `daily-model-check.sh` | 06:00 every day | Runs the free model-ID check in the app container, appends one line to `/root/reports/model-check.log`, and emails when a pinned model is dead. It also counts the panel seats dropped in the last 24 hours and emails when a model dropped 2 or more | Free |
 | `monthly-model-review.sh` | 07:00 on the 1st | Runs the monthly review headless (`claude -p`), writes `/root/reports/rightmind-model-review-YYYY-MM.md`, and emails its short answer | Claude usage only, capped; no OpenRouter call |
 
 ## Install (RELEASE)
@@ -39,6 +39,8 @@ OPS_ALERT_EMAIL=<the owner's address>
 | 1, a pinned model is dead | yes | yes: "RightMind: model <id> is no longer served", the listing, "No action taken" |
 | 2, warnings only | yes | no |
 | 3, could not check | yes | from the third day running, daily until it works |
+
+**Dropped seats.** The same run reads the last 24 hours of the app log for `[callModel] <model>: seat dropped (...)` lines and writes `dropped=[<model>=<seats>/<jobs> ...]` in its log line. One dropped seat is logged only. A model with 2 or more seats dropped, or seats dropped in 2 or more jobs, gets a second email naming the model and the counts; the reasons stay in the app log. `dropped=[unknown]` means the app log could not be read. The count starts again when the container is recreated, because a deploy discards the old container's log, so drops from before a deploy on the same day are not counted.
 
 The daily script itself always exits 0. A dead model is reported by email and in the log, not through cron's own mail.
 

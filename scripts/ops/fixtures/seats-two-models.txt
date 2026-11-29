@@ -1,0 +1,8 @@
+[callModel] lab/model-a: seat dropped (Risk Analyst, job cmi1aaaaaaaa0001): OpenRouter 502: upstream error
+[Job cmi1aaaaaaaa0001] ❌ SEAT DROPPED: Risk Analyst (lab/model-a) did not answer. The panel continues without it.
+[callModel] lab/model-a: seat dropped (Risk Analyst, job cmi1aaaaaaaa0002): OpenRouter 502: upstream error
+[Job cmi1aaaaaaaa0002] ❌ SEAT DROPPED: Risk Analyst (lab/model-a) did not answer. The panel continues without it.
+[callModel] lab/model-b: seat dropped (Ethicist, job cmi1aaaaaaaa0001): empty reply twice (see: other, job zzz): x)
+[Job cmi1aaaaaaaa0001] ❌ SEAT DROPPED: Ethicist (lab/model-b) did not answer. The panel continues without it.
+[callModel] lab/model-b: seat dropped (Ethicist, job cmi1aaaaaaaa0003): OpenRouter 502: upstream error
+[Job cmi1aaaaaaaa0003] ❌ SEAT DROPPED: Ethicist (lab/model-b) did not answer. The panel continues without it.

@@ -1,0 +1,3 @@
+[callModel] lab/model-a: empty reply (finish=stop). Retrying once.
+[callModel] lab/model-b: answer cut off at max_tokens
+ ✓ Ready in 412ms

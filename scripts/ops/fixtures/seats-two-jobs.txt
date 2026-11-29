@@ -1,0 +1,12 @@
+[callModel] lab/model-a: empty reply (finish=stop). Retrying once.
+[callModel] lab/model-b: answer cut off at max_tokens
+ ✓ Ready in 412ms
+[callModel] lab/model-a: seat dropped (Risk Analyst, job cmi1aaaaaaaa0001): OpenRouter 502: upstream error
+[Job cmi1aaaaaaaa0001] ❌ SEAT DROPPED: Risk Analyst (lab/model-a) did not answer. The panel continues without it.
+[callModel] lab/model-b: seat dropped (Growth Strategist (CMO), job cmi1aaaaaaaa0003): OpenRouter 502: upstream error
+[Job cmi1aaaaaaaa0003] ❌ SEAT DROPPED: Growth Strategist (CMO) (lab/model-b) did not answer. The panel continues without it.
+[callModel] lab/model-a: empty reply (finish=stop). Retrying once.
+[callModel] lab/model-b: answer cut off at max_tokens
+ ✓ Ready in 412ms
+[callModel] lab/model-a: seat dropped (Risk Analyst, job cmi1aaaaaaaa0002): OpenRouter 502: upstream error
+[Job cmi1aaaaaaaa0002] ❌ SEAT DROPPED: Risk Analyst (lab/model-a) did not answer. The panel continues without it.

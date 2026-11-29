@@ -1,0 +1,4 @@
+[callModel] lab/model-a: seat dropped (Alpha, job cmi1aaaaaaaa0001): OpenRouter 502: upstream error
+[Job cmi1aaaaaaaa0001] ❌ SEAT DROPPED: Alpha (lab/model-a) did not answer. The panel continues without it.
+[callModel] lab/model-a: seat dropped (Beta, job cmi1aaaaaaaa0001): OpenRouter 502: upstream error
+[Job cmi1aaaaaaaa0001] ❌ SEAT DROPPED: Beta (lab/model-a) did not answer. The panel continues without it.
