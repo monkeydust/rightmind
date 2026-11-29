@@ -49,3 +49,7 @@ prisma/backups/
 
 tmp/
 
+
+# Python bytecode (scripts/model-revision)
+__pycache__/
+*.pyc

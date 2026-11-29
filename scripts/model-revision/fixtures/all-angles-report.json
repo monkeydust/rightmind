@@ -1,0 +1,86 @@
+{
+ "_type": "all-angles",
+ "strategyResults": [
+  {
+   "strategyId": "consensus-board",
+   "report": "# child"
+  }
+ ],
+ "metaSynthesis": {
+  "meta_verdict": "MODIFY",
+  "meta_verdict_rationale": "  Do not sign a lease; run a pilot first.  ",
+  "alignment_label": "Moderate",
+  "alignment_score": 1.0,
+  "strategy_verdicts": [
+   {
+    "strategy_id": "consensus-board",
+    "verdict": "MODIFY",
+    "one_liner": "Drop the spring lease | audit Leeds\nthen pilot"
+   },
+   {
+    "strategy_id": "stress-tester",
+    "strategy_name": "The Stress Test",
+    "verdict": "HOLD",
+    "one_liner": "Sign nothing yet"
+   },
+   {
+    "strategy_id": "unknown-one",
+    "verdict": null,
+    "one_liner": 42
+   },
+   "not an object"
+  ],
+  "key_dimensions": [
+   {
+    "question": "Sign a lease next spring?",
+    "positions": {
+     "consensus-board": {
+      "stance": "against",
+      "reason": "It skips demand validation."
+     },
+     "deep-dive": {
+      "stance": "modify"
+     },
+     "round-table": "against",
+     "custom-strategy": {
+      "stance": "for",
+      "reason": ""
+     }
+    }
+   },
+   {
+    "question": "No positions here"
+   },
+   "skipped"
+  ],
+  "convergence_points": [
+   "All four reject a second kitchen — £120k–£250k.",
+   {
+    "point": "  Leeds is the gating item.  "
+   },
+   {
+    "text": "Uses text"
+   },
+   {
+    "other": "shape",
+    "n": 1.5
+   },
+   7,
+   true,
+   null
+  ],
+  "divergence_points": [],
+  "blind_spots": [
+   {
+    "description": "VAT mix differs"
+   },
+   {
+    "summary": "Pilot cannot see 12-month failures"
+   },
+   {
+    "point": 3
+   }
+  ],
+  "meta_recommendation": "Do not open next spring.\n\nNext steps:\n1. Reconcile the £120k."
+ }
+}
