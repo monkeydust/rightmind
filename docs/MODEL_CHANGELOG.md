@@ -81,15 +81,51 @@ Settings:
 - Paid checks: none before deploy. Fable 5.2 and Neon had written one word each for us
 
 ### Measured effect
-**To be filled in from RELEASE's re-run** (`handoffs/RELEASE-H-swaps-3.md`): cost and time per strategy against the old-roster baseline (premium Consensus Board $1.16, 298 s, `7edd7f21`; Dragon Consensus Board $0.11, 140 s, `6e13a93b`; Dragon Deep Dive $0.21, 192 s, `25a6a974`), and failures and retries from the `[callModel]` lines.
+Benchmark, before (old roster, run on 2026-11-29 before the deploy) and after:
+
+| Strategy | Tier | Before: cost, time, job | After: cost, time, job |
+|---|---|---|---|
+| Consensus Board | premium | $1.16, 298 s, `7edd7f21` | $0.93, 176 s, `eb30bcd6` |
+| Consensus Board | Dragon | $0.11, 140 s, `6e13a93b` | $0.19, 125 s, `48b0c25d` |
+| Deep Dive | Dragon | $0.21, 192 s, `25a6a974` (one of four workers empty) | $0.23, 247 s, `2c501a6c` (all four answered, 28k–46k characters) |
+
+Other runs on this roster, with no "before":
+
+| Strategy | Tier | Cost, time, job |
+|---|---|---|
+| Deep Dive | premium | $1.14, 316 s, `b30a765a` |
+| Round Table | premium | $1.02, 283 s, `eb1ef093` |
+| Stress Tester | premium | $2.76, 609 s, `8fdeeca3` |
+| All Angles | premium | $6.43, 712 s, `66cb53db` |
+| Stress Tester | Dragon | $0.39, 791 s, `5529b822` |
+| Round Table | Dragon | $0.32, 244 s, `9007ecf5` |
+| Consensus Board with an image | Dragon | $0.15, 136 s, `fd158358` |
+| Follow-up | premium, Dragon | $0.03, $0.001 |
+
+- **Failures and retries:** no job failed. One retry in eleven jobs and two follow-ups: Grok 4.3 in the premium All Angles, for a reply of 1,343 characters against the 1,500 floor. No answer was cut off at `max_tokens`. On swaps-2, one Dragon All Angles alone needed seven retries.
+- **Seats close to their room, all ending `stop`:** DeepSeek as Stress Tester proposer, round 2, used 24,521 of 24,576 tokens; Kimi in the same job thought for 12,356 of 16,384.
+- **The dearest single call:** Fable 5.2 as Stress Tester refiner in All Angles, $0.91. No call passed the $2.50 stop rule.
+- **Spend on the re-run:** $13.57 ($7.14 for the ten planned runs, $6.43 for All Angles), plus $1.47 for the baselines and $0.61 for the blind judge. Full detail: `/root/agents/rightmind/handoffs/RELEASE-H-swaps-3.md`.
+- The premium figures estimated before the deploy were high: Stress Tester was put at about $4.40 and All Angles at $10–12.
 
 ### Analysis change
-**To be filled in from `/root/reports/rightmind-bakery-compare.md`**, section "Old roster vs new (swaps-3): what changed", and the blind judge's verdict.
+From `/root/reports/rightmind-bakery-compare.md`: twelve reports on the benchmark, compared by reading, and a blind pairwise judge (GPT-6.2 Sol; every pair in both orders).
+
+**Old roster against this one: the advice is the same, argued slightly better.**
+- **Consensus Board, premium and Dragon: no change in the advice.** Conditional yes; test demand for a few thousand pounds first; sign no lease next spring; bake in Leeds; protect Leeds and its cash.
+- **Dragon Deep Dive reversed**, from "proceed with a shop next spring" to "do not". The old run was written with its financial worker missing (164 characters), so this is mostly a failure repaired, not a model preference. The swaps-2 run, with all four workers, also said no.
+- **Against noise:** between rosters, about half the comparable numbers moved by more than 20% (2 of 3 premium Consensus Board, 2 of 4 Dragon Consensus Board, 4 of 5 Deep Dive). Two runs of the same models moved 2 of 3. Only Deep Dive is outside the noise.
+- **New in the premium report:** it questions whether Harrogate is the right town, citing a chain competitor's opening and a local closure (unverified), and suggests pricing a Leeds suburb as a fallback. It drops the old report's VAT point.
+- **Blind judge:** this roster over the old one, slightly, on premium Consensus Board (19–18, 20–19 of 25) and Dragon Consensus Board (17–16, 17–15); clearly on Dragon Deep Dive (18–15, 19–14). Two runs of the same models also produced a slight win, so slight wins are noise. Against swaps-2: no reliable difference on premium Consensus Board, and slight losses on the two Dragon strategies.
+- **Premium All Angles against premium Consensus Board, both on this roster:** the same recommendation, with All Angles clearly better argued (22–17 in both orders). One material difference: if the trial passes, All Angles says take a 6–12 month licence and decide on a lease after six months' trading; Consensus Board says sign a lease. There is no old-roster All Angles to compare with.
+- **What this does not show:** which roster is better in general. One challenge, one run per setup.
 
 ### Known issues and follow-ups
 - Consensus Board and Round Table judges (Neon) share a lab with one panellist (Hydrogen). No judge is a panellist's own model any more.
 - Hydrogen and Sol panel seats run at `medium`. `high` scores better on public benchmarks and needs about 30,000 tokens of room on a seat that searches; decide from the log lines.
-- No prompt tells the models today's date. Three of seven benchmark reports reasoned from the wrong year, on old and new rosters alike.
+- No prompt tells the models today's date. All five premium benchmark reports had the right year; four of seven Dragon reports did not, on old and new rosters alike. The Dragon Deep Dive on this roster plans a pilot for April 2026.
+- No benchmark report on any roster cites a source. The blind judge scored grounding 2 or 3 of 5 on every report but All Angles (4).
+- Two reports on this roster set a pass mark for the trial below their own break-even figure.
 - The strategy page's cost and time estimates predate this roster.
 
 ---
@@ -129,7 +165,7 @@ Failures and retries: no job failed. In the Dragon All Angles, DeepSeek V4.1 Fla
 Against the old roster on the benchmark (`/root/reports/rightmind-bakery-compare.md`):
 - Consensus Board, premium and Dragon: the advice did not change. Numbers and action lists moved no more than they do between two runs of the same models.
 - Deep Dive: the advice reversed, from "open a shop next spring" to "no full shop; pilot a kiosk". The old run was written with its financial worker missing, so most of the reversal is that failure, not the models.
-- Blind judge: **to be filled in** when the judging has run.
+- Blind judge (GPT-6.2 Sol, both orders): swaps-2 over the old roster, slightly, on premium Consensus Board (19–17, 18–16 of 25) and Dragon Consensus Board (18–16, 17–15); clearly on Dragon Deep Dive (18–15, 19–15). Two runs of the same models also produced a slight win, so only the Deep Dive result is more than noise.
 
 ### Known issues and follow-ups
 - The roster needs more room than 8,192 tokens: fixed in H-swaps-3.

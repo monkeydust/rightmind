@@ -71,7 +71,9 @@ python3 -I scripts/model-revision/export-report.py --db <backup.db> --benchmarks
     --out /root/agents/rightmind/handoffs/<benchmark>-compare --setup <name> --note "<image, deploy time>" <job-id> ...
 ```
 
-`<name>` is a short word for the roster, the same for all its jobs (`old`, `swaps3`). The script refuses a job whose challenge is not a benchmark file, and warns when a role's response is under 1,500 characters. Do not skip this because "we have old runs": models and prices drift, and a baseline from another month is a different roster.
+`<name>` is a short word for the roster, the same for all its jobs (`old`, `swaps3`). The script refuses a job whose challenge is not a benchmark file, and warns when a role's response is under 1,500 characters. An All Angles report, which is stored as JSON, is laid out as the app shows it.
+
+If you change the script, run its tests: `python3 scripts/model-revision/test_export_report.py`, and `npm test` for the check that its layout still matches the app's. Do not skip this because "we have old runs": models and prices drift, and a baseline from another month is a different roster.
 
 If the previous revision's after-runs are less than a week old and nothing has been deployed since, they are the baseline.
 
