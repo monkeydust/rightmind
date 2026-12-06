@@ -135,6 +135,9 @@ then repeat step 5. For the code, `git revert` the release commit and push.
   - The **forward fix** is preferred: revert the code but **keep the three column lines in `schema.prisma`** (a plain `git revert` removes them and crash-loops the same way), then redeploy.
   - Rolling back to the old image means dropping the columns first. That is destructive and needs the user.
     The steps are in `/root/agents/rightmind/handoffs/RELEASE-O1-P1.md`.
+- The same hazard applies to `ApiKey.scope` (task S, 2026-12). The forward fix keeps that column line too.
+  **Before any rollback of S,** count the keys with `scope = 'read'` and have the user revoke them:
+  reverted code ignores scope, so a read-only key would start paid jobs like a full key.
 - General rule: **any schema change makes earlier images unsafe to roll back to.** Every schema release's
   handoff must include a tested rollback proof.
 - Secrets are in `.env.prod`, not `.env`.
