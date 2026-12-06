@@ -7,6 +7,7 @@ import { createRightmindMcpServer } from "@/lib/mcp/server";
 // Auth: the same v1 API key, "Authorization: Bearer rm_live_...", checked by
 // the same code as /api/v1. Without a valid key the reply is 401 with a
 // JSON-RPC error, before any MCP code runs. The key is never logged.
+// A key's scope ("full" or "read") decides which tools the caller is offered.
 //
 // Stateless: each request gets a fresh server bound to the caller and nothing
 // is remembered between requests; jobs live in the database. Only POST is
@@ -34,7 +35,8 @@ export async function POST(request: Request): Promise<Response> {
     return jsonRpcError(401, -32001, "Unauthorized. Send a RightMind API key as Authorization: Bearer rm_live_...");
   }
 
-  const caller = { id: user.id, openRouterKey: user.openRouterKey };
+  // A read key gets a server with no rightmind_start_job at all: see createRightmindMcpServer.
+  const caller = { id: user.id, openRouterKey: user.openRouterKey, readOnly: user.keyScope !== "full" };
   const handler = createMcpHandler(() => createRightmindMcpServer(caller), {
     onerror: (err) => console.error("MCP transport error:", err.message),
   });

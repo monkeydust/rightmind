@@ -8,7 +8,7 @@
  */
 
 import { prisma } from "@/lib/db";
-import { checkJobInput, createJob } from "@/lib/jobs/create-job";
+import { checkJobInput, createJob, maxApiChallengeChars } from "@/lib/jobs/create-job";
 import { getAllStrategies } from "@/lib/strategies";
 import type { ModelTier } from "@/lib/types";
 import { reportAsMarkdown } from "./report";
@@ -34,6 +34,8 @@ const DRAGON_COST = "Roughly 7 to 14 times cheaper than premium. Measured runs c
 export interface Caller {
   id: string;
   openRouterKey: string | null;
+  /** The API key is read-only: it may list and read, and never start a job. */
+  readOnly?: boolean;
 }
 
 export interface ToolResult {
@@ -226,6 +228,15 @@ export async function startJob(
   caller: Caller,
   args: { strategy_id: string; challenge: string; tier: ModelTier; wait: boolean }
 ): Promise<ToolResult> {
+  // A read key is never offered this tool. This is the second lock, should it be reached anyway.
+  if (caller.readOnly) {
+    return toolError(
+      "read_only_key",
+      "This RightMind API key is read-only, so it cannot start jobs. No job was started. " +
+        "The user must create a key with full access in RightMind under Settings."
+    );
+  }
+
   if (!caller.openRouterKey) {
     return toolError(
       "no_openrouter_key",
@@ -234,10 +245,25 @@ export async function startJob(
     );
   }
 
-  const checked = checkJobInput(args.strategy_id, args.challenge);
+  const checked = checkJobInput(args.strategy_id, args.challenge, maxApiChallengeChars());
   if (!checked.ok) {
     if (checked.reason === "challenge_required") {
       return toolError("invalid_input", "challenge is empty. No job was started. Pass the question or decision to analyse.");
+    }
+    if (checked.reason === "challenge_too_long") {
+      const limit = maxApiChallengeChars();
+      return {
+        isError: true,
+        summary: {
+          status: "error",
+          error_type: "challenge_too_long",
+          message:
+            `challenge is ${checked.chars} characters; the limit is ${limit}. No job was started. ` +
+            "Shorten it to the question and the context the models need, then call again.",
+          max_chars: limit,
+          received_chars: checked.chars,
+        },
+      };
     }
     const ids = getAllStrategies().map((s) => s.id).join(", ");
     return toolError(

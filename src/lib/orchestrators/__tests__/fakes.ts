@@ -5,6 +5,19 @@
 import type { StrategyConfig, AgentConfig, LLMResponse } from "@/lib/types";
 
 type Row = Record<string, unknown> & { id: string };
+type Condition = string | null | { in?: unknown[]; not?: unknown; lt?: Date };
+
+/** The few filters the code under test uses: equality, `in`, `not` and `lt` on a date. */
+function matches(row: Row, where: Record<string, Condition> = {}): boolean {
+  return Object.entries(where).every(([key, condition]) => {
+    const value = row[key] ?? null;
+    if (condition === null || typeof condition !== "object") return value === condition;
+    if (condition.in) return condition.in.includes(value);
+    if ("not" in condition) return value !== condition.not;
+    if (condition.lt) return value instanceof Date && value.getTime() < condition.lt.getTime();
+    throw new Error(`fake prisma: unsupported condition ${JSON.stringify(condition)}`);
+  });
+}
 
 export function createFakePrisma() {
   const jobs = new Map<string, Row>();
@@ -26,8 +39,14 @@ export function createFakePrisma() {
       async findUnique({ where }: { where: { id: string } }) {
         return jobs.get(where.id) ?? null;
       },
-      async findMany({ where }: { where: { id: { in: string[] } } }) {
-        return where.id.in.map((id) => jobs.get(id)).filter(Boolean) as Row[];
+      /** Like Prisma's: changes every matching row and says how many. */
+      async updateMany({ where, data }: { where: Record<string, Condition>; data: Record<string, unknown> }) {
+        const hits = [...jobs.values()].filter((row) => matches(row, where));
+        for (const row of hits) jobs.set(row.id, { ...row, ...data } as Row);
+        return { count: hits.length };
+      },
+      async findMany({ where }: { where: Record<string, Condition> }) {
+        return [...jobs.values()].filter((row) => matches(row, where));
       },
       async aggregate({ where }: { where: { id: { in: string[] } } }) {
         const rows = where.id.in.map((id) => jobs.get(id)).filter(Boolean) as Row[];

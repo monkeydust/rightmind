@@ -6,7 +6,7 @@
  *   step: "synthesise"  → weaves original + answers into a rich challenge
  */
 
-import { authenticateApiRequest } from "@/lib/api-auth";
+import { authenticateApiRequest, readOnlyKeyResponse } from "@/lib/api-auth";
 import { callModel } from "@/lib/llm";
 import type { LLMMessage } from "@/lib/types";
 
@@ -97,6 +97,9 @@ export async function POST(request: Request) {
     if (!user) {
       return Response.json({ error: "Unauthorized. Invalid or missing API key." }, { status: 401 });
     }
+
+    // Refining runs paid model calls, so a read key may not do it.
+    if (user.keyScope !== "full") return readOnlyKeyResponse();
 
     if (!user.openRouterKey) {
       return Response.json({ error: "No OpenRouter API key configured for this user." }, { status: 403 });

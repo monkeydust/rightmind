@@ -40,6 +40,28 @@ describe("rightmind_start_job", () => {
     expect(fake.jobs).toHaveLength(0);
   });
 
+  it("refuses a read-only caller before anything else, and starts nothing", async () => {
+    const res = await startJob({ ...alice, readOnly: true }, request);
+    expect(res.isError).toBe(true);
+    expect(res.summary.error_type).toBe("read_only_key");
+    expect(String(res.summary.message)).toContain("No job was started");
+    // The same answer with no OpenRouter key: the key's scope is checked first.
+    expect((await startJob({ id: "alice", openRouterKey: null, readOnly: true }, request)).summary.error_type).toBe("read_only_key");
+    expect(fake.jobs).toHaveLength(0);
+  });
+
+  it("refuses a challenge over the API's length limit, without using up the daily allowance", async () => {
+    process.env.MAX_API_CHALLENGE_CHARS = "50";
+    try {
+      const res = await startJob(alice, { ...request, challenge: "x".repeat(51) });
+      expect(res.summary).toMatchObject({ error_type: "challenge_too_long", max_chars: 50, received_chars: 51 });
+      expect(fake.jobs).toHaveLength(0);
+      expect((await startJob(alice, { ...request, challenge: "x".repeat(50) })).isError).toBe(false);
+    } finally {
+      delete process.env.MAX_API_CHALLENGE_CHARS;
+    }
+  });
+
   it("rejects an unknown strategy and an empty challenge as tool errors", async () => {
     const bad = await startJob(alice, { ...request, strategy_id: "nope" });
     expect(bad.isError).toBe(true);

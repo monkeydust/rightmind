@@ -7,7 +7,7 @@
 
 import { prisma } from "@/lib/db";
 import { auth } from "@/auth";
-import { getStrategyById } from "@/lib/strategies";
+import { checkJobInput, maxChallengeChars } from "@/lib/jobs/create-job";
 import { orchestrateManagerWorker } from "@/lib/orchestrators/manager-worker";
 import { orchestrateParallelAggregate } from "@/lib/orchestrators/parallel-aggregate";
 import { orchestrateSequentialDebate } from "@/lib/orchestrators/sequential-debate";
@@ -53,28 +53,21 @@ export async function POST(request: Request) {
 
     const body: SubmitRequest = await request.json();
 
-    // Validate inputs
-    if (!body.challenge?.trim()) {
-      return Response.json(
-        { error: "Challenge text is required" },
-        { status: 400 }
-      );
+    // The same check as /api/v1 and MCP. `error` is the sentence the form shows.
+    const checked = checkJobInput(body.strategyId, body.challenge, maxChallengeChars());
+    if (!checked.ok) {
+      const error =
+        checked.reason === "challenge_too_long"
+          ? `Your question is ${checked.chars.toLocaleString("en-GB")} characters long. The limit is ` +
+            `${maxChallengeChars().toLocaleString("en-GB")}. Shorten it, or attach the detail as a file.`
+          : {
+              challenge_required: "Challenge text is required",
+              strategy_required: "Strategy selection is required",
+              unknown_strategy: `Unknown strategy: "${body.strategyId}"`,
+            }[checked.reason];
+      return Response.json({ error, reason: checked.reason }, { status: 400 });
     }
-
-    if (!body.strategyId) {
-      return Response.json(
-        { error: "Strategy selection is required" },
-        { status: 400 }
-      );
-    }
-
-    const strategy = getStrategyById(body.strategyId);
-    if (!strategy) {
-      return Response.json(
-        { error: `Unknown strategy: "${body.strategyId}"` },
-        { status: 400 }
-      );
-    }
+    const { strategy } = checked;
 
     // Create the job in the database
     const job = await prisma.advisorJob.create({

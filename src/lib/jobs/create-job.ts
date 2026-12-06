@@ -1,6 +1,8 @@
 /**
  * Job creation shared by POST /api/v1/jobs and the MCP server: check the
- * input, store the job, start its orchestrator in the background.
+ * input, store the job, start its orchestrator in the background. The
+ * website's form (/api/advisor/submit) stores its own job and shares only
+ * checkJobInput.
  */
 
 import { prisma } from "@/lib/db";
@@ -12,17 +14,56 @@ import { orchestrateMultiRoundConsensus } from "@/lib/orchestrators/multi-round-
 import { orchestrateAllAngles } from "@/lib/orchestrators/all-angles";
 import type { FileAttachment, ModelTier, StrategyConfig } from "@/lib/types";
 
-export type JobRejection = "challenge_required" | "strategy_required" | "unknown_strategy";
+export type JobRejection = "challenge_required" | "challenge_too_long" | "strategy_required" | "unknown_strategy";
 
-export type CheckedJobInput =
-  | { ok: true; strategy: StrategyConfig; challenge: string }
-  | { ok: false; reason: JobRejection };
+/** `chars` is the length received, given only with "challenge_too_long". */
+export type JobRefusal =
+  | { ok: false; reason: "challenge_too_long"; chars: number }
+  | { ok: false; reason: Exclude<JobRejection, "challenge_too_long"> };
 
-/** The challenge is checked first, as v1 always has. */
-export function checkJobInput(strategyId: unknown, challenge: unknown): CheckedJobInput {
+export type CheckedJobInput = { ok: true; strategy: StrategyConfig; challenge: string } | JobRefusal;
+
+export const DEFAULT_MAX_CHALLENGE_CHARS = 200_000;
+export const DEFAULT_MAX_API_CHALLENGE_CHARS = 20_000;
+
+/** A whole number of 1 or more from the environment, or the default. */
+function charsFromEnv(name: string, fallback: number): number {
+  const raw = process.env[name];
+  const limit = raw === undefined || raw.trim() === "" ? NaN : Number(raw);
+  return Number.isInteger(limit) && limit >= 1 ? limit : fallback;
+}
+
+/**
+ * The longest question the website's form may submit, in characters, after
+ * trimming. MAX_CHALLENGE_CHARS replaces the default. The default is above
+ * every question the site had been given when the limit was added (the
+ * longest was 165,457). An attached file is not counted: this is the typed
+ * text only.
+ */
+export function maxChallengeChars(): number {
+  return charsFromEnv("MAX_CHALLENGE_CHARS", DEFAULT_MAX_CHALLENGE_CHARS);
+}
+
+/**
+ * The longest question MCP and /api/v1 may submit. MAX_API_CHALLENGE_CHARS
+ * replaces the default. It is smaller than the website's on purpose: an
+ * agent should send a distilled question, not a transcript.
+ */
+export function maxApiChallengeChars(): number {
+  return charsFromEnv("MAX_API_CHALLENGE_CHARS", DEFAULT_MAX_API_CHALLENGE_CHARS);
+}
+
+/**
+ * The one check every way of starting a job goes through: the website's
+ * form, POST /api/v1/jobs and MCP. The caller passes the length limit of its
+ * own door. The challenge is checked first, as v1 always has.
+ */
+export function checkJobInput(strategyId: unknown, challenge: unknown, maxChars: number): CheckedJobInput {
   if (!challenge || typeof challenge !== "string" || !challenge.trim()) {
     return { ok: false, reason: "challenge_required" };
   }
+  const chars = challenge.trim().length;
+  if (chars > maxChars) return { ok: false, reason: "challenge_too_long", chars };
   if (!strategyId || typeof strategyId !== "string") {
     return { ok: false, reason: "strategy_required" };
   }
@@ -43,12 +84,11 @@ export interface NewJob {
   file?: FileAttachment;
 }
 
-export type CreateJobResult =
-  | { ok: true; jobId: string; status: "PENDING" }
-  | { ok: false; reason: JobRejection };
+export type CreateJobResult = { ok: true; jobId: string; status: "PENDING" } | JobRefusal;
 
 export async function createJob(input: NewJob): Promise<CreateJobResult> {
-  const checked = checkJobInput(input.strategyId, input.challenge);
+  // createJob is the API's door (v1 and MCP), so it applies the API's limit.
+  const checked = checkJobInput(input.strategyId, input.challenge, maxApiChallengeChars());
   if (!checked.ok) return checked;
   const { strategy, challenge } = checked;
   const modelTier: ModelTier = input.modelTier === "dragon" ? "dragon" : "premium";

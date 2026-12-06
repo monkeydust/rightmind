@@ -78,11 +78,11 @@ export function createFakeApiDb() {
     },
   };
 
-  /** Adds a user with an API key and returns the plain key to send as a Bearer token. */
-  function addUser(id: string, openRouterKey: string | null = "sk-or-test"): string {
+  /** Adds a user with an API key (full access unless a scope is given) and returns the plain key to send as a Bearer token. */
+  function addUser(id: string, openRouterKey: string | null = "sk-or-test", scope: unknown = "full"): string {
     const plainKey = `rm_live_${id}_key`;
     users.push({ id, openRouterKey });
-    apiKeys.push({ id: `key-${id}`, userId: id, keyHash: hashApiKey(plainKey) });
+    apiKeys.push({ id: `key-${id}`, userId: id, keyHash: hashApiKey(plainKey), scope });
     return plainKey;
   }
 

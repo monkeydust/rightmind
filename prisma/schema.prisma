@@ -102,6 +102,10 @@ model ApiKey {
   prefix      String    // First 8 chars of the key for identification (e.g. "rm_live_a1b2c3d4")
   lastUsedAt  DateTime?
   createdAt   DateTime  @default(now())
+  // "full" or "read". A read key can list and read, and cannot start or change anything.
+  // Set when the key is created and never changed. ROLLBACK: an image from before this
+  // column refuses to start on a database that has it; see AGENTS.md.
+  scope       String    @default("full")
 }
 
 model AgentResponse {
