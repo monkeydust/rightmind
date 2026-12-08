@@ -11,6 +11,7 @@ import { RunLog } from "@/lib/run-log";
 import { SourceBook } from "@/lib/source-book";
 import { droppedSeat, logDroppedSeat, missingSeatsForJudge, panelCanContinue, tooManyDropped, type DroppedSeat } from "./panel";
 import { isJobCancelled, clearCancellation } from "@/lib/cancellation";
+import { saveProgress, settleJob } from "@/lib/jobs/job-state";
 import { onJobComplete, onJobFailed, recordedSpend } from "@/lib/job-complete";
 import { buildUserContent } from "@/lib/file-content";
 import { getModelForRole, resolveModelForRole, resolveTierModel } from "@/lib/model-tier";
@@ -33,13 +34,7 @@ async function updateProgress(
   phase: string,
   steps: AgentStepProgress[]
 ) {
-  await prisma.advisorJob.update({
-    where: { id: jobId },
-    data: {
-      progress: JSON.stringify({ currentPhase: phase, steps }),
-      status: "RUNNING",
-    },
-  });
+  await saveProgress(jobId, JSON.stringify({ currentPhase: phase, steps }));
 }
 
 function getPrompt(
@@ -249,18 +244,20 @@ export async function orchestrateParallelAggregate({
     judgeStep.completedAt = new Date().toISOString();
 
     // ─── DONE ─────────────────────────────────────────────────────────────
-    await prisma.advisorJob.update({
-      where: { id: jobId },
-      data: {
-        status: "DONE",
-        // A cut-short answer anywhere in the run is stated at the end of the report.
-        report: run.withNotes(pages.withSources(judgeResponse.content)),
-        completedAt: new Date(),
-        totalCostUsd,
-        totalTokens,
-        progress: JSON.stringify({ currentPhase: "done", steps: [...agentSteps, judgeStep] }),
-      },
+    const saved = await settleJob(jobId, {
+      status: "DONE",
+      // A cut-short answer anywhere in the run is stated at the end of the report.
+      report: run.withNotes(pages.withSources(judgeResponse.content)),
+      completedAt: new Date(),
+      totalCostUsd,
+      totalTokens,
+      progress: JSON.stringify({ currentPhase: "done", steps: [...agentSteps, judgeStep] }),
     });
+    if (!saved) {
+      // The time limit failed this job while its last call was in flight. That record stands.
+      clearCancellation(jobId);
+      return;
+    }
 
     console.log(`[Job ${jobId}] ✅ Consensus Board complete.`);
     clearCancellation(jobId);
@@ -272,34 +269,28 @@ export async function orchestrateParallelAggregate({
 
     if (cancelled) {
       console.log(`[Job ${jobId}] 🛑 Consensus Board cancelled by user.`);
-      await prisma.advisorJob.update({
-        where: { id: jobId },
-        data: {
-          status: "CANCELLED",
-          ...spend,
-          progress: JSON.stringify({
-            currentPhase: "cancelled",
-            steps: allSteps.map((s) =>
-              s.status === "running" ? { ...s, status: "cancelled" } : s
-            ),
-          }),
-        },
+      await settleJob(jobId, {
+        status: "CANCELLED",
+        ...spend,
+        progress: JSON.stringify({
+          currentPhase: "cancelled",
+          steps: allSteps.map((s) =>
+            s.status === "running" ? { ...s, status: "cancelled" } : s
+          ),
+        }),
       });
     } else {
       console.error(`[Job ${jobId}] ❌ Consensus Board failed:`, error);
-      await prisma.advisorJob.update({
-        where: { id: jobId },
-        data: {
-          status: "FAILED",
-          ...spend,
-          error: error instanceof Error ? error.message : String(error),
-          progress: JSON.stringify({
-            currentPhase: "failed",
-            steps: allSteps.map((s) =>
-              s.status === "running" ? { ...s, status: "failed" } : s
-            ),
-          }),
-        },
+      await settleJob(jobId, {
+        status: "FAILED",
+        ...spend,
+        error: error instanceof Error ? error.message : String(error),
+        progress: JSON.stringify({
+          currentPhase: "failed",
+          steps: allSteps.map((s) =>
+            s.status === "running" ? { ...s, status: "failed" } : s
+          ),
+        }),
       });
       await onJobFailed(jobId);
     }

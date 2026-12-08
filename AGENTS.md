@@ -115,6 +115,14 @@ Steps, in order. Stop and report to the user if any step fails.
    public site at https://89-167-62-131.sslip.io. Check the secrets loaded, without printing
    them: `docker exec rightmind_app_1 sh -c 'echo ${#OPENROUTER_API_KEY} ${#AUTH_SECRET}'`
    must print two non-zero lengths. Report the result to MAESTRO.
+7. **Clean up images** (standing rule, user 2026-12-08). Only after step 6 passes:
+   - keep `rightmind_app:latest` and the **two newest** `rightmind_app:rollback-*` tags;
+   - remove the other `rightmind_app` tags (candidates, live, swaps, older rollbacks) **by tag**;
+   - remove untagged images only if they are provably RightMind builds (they share
+     `rightmind_app:latest`'s base layers);
+   - never `docker image prune` or `docker system prune` (they reach other teams' images), never an
+     image a container uses, and never another team's image. DB backups aren't covered;
+   - report the GB freed in the DONE.
 
 To roll back: `docker tag rightmind_app:rollback-YYYYMMDD rightmind_app:latest`,
 then repeat step 5. For the code, `git revert` the release commit and push.

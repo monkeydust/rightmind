@@ -1,4 +1,5 @@
-import { authenticateApiRequest } from "@/lib/api-auth";
+import { authenticateApiRequest, readOnlyKeyResponse } from "@/lib/api-auth";
+import { maxApiChallengeChars } from "@/lib/jobs/create-job";
 import { createJob } from "@/lib/jobs/create-job";
 import type { FileAttachment } from "@/lib/types";
 
@@ -8,6 +9,8 @@ export async function POST(request: Request) {
     if (!user) {
       return Response.json({ error: "Unauthorized. Invalid or missing API key." }, { status: 401 });
     }
+
+    if (user.keyScope !== "full") return readOnlyKeyResponse();
 
     if (!user.openRouterKey) {
       return Response.json({ error: "No OpenRouter API key configured for this user." }, { status: 403 });
@@ -33,6 +36,17 @@ export async function POST(request: Request) {
     });
 
     if (!result.ok) {
+      if (result.reason === "challenge_too_long") {
+        return Response.json(
+          {
+            error: "challenge_too_long",
+            message: `The challenge is ${result.chars} characters; the limit is ${maxApiChallengeChars()}. No job was started.`,
+            max_chars: maxApiChallengeChars(),
+            received_chars: result.chars,
+          },
+          { status: 400 }
+        );
+      }
       const error = {
         challenge_required: "Challenge text is required",
         strategy_required: "strategy_id is required",

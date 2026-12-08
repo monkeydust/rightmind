@@ -21,6 +21,11 @@ services:
       # Jobs an account may start through MCP in any 24 hours: in total, and on the premium tier.
       - MCP_DAILY_JOB_LIMIT=${MCP_DAILY_JOB_LIMIT:-10}
       - MCP_DAILY_PREMIUM_LIMIT=${MCP_DAILY_PREMIUM_LIMIT:-3}
+      # Longest question, in characters: on the website, and through MCP and /api/v1.
+      - MAX_CHALLENGE_CHARS=${MAX_CHALLENGE_CHARS:-200000}
+      - MAX_API_CHALLENGE_CHARS=${MAX_API_CHALLENGE_CHARS:-20000}
+      # A job still running after this many minutes is stopped and marked FAILED.
+      - JOB_MAX_MINUTES=${JOB_MAX_MINUTES:-60}
     volumes:
       - sqlite_data:/app/data
 

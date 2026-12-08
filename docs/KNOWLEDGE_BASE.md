@@ -186,7 +186,7 @@ JSON.stringify({ _type: "all-angles", childJobIds, metaSynthesis: {...} })
 
 **`JobFollowUp`** — `turnNumber`, `prompt`, `response`, `model`, tokens, cost, duration.
 
-**`ApiKey`** — `keyHash` (unique), `prefix`, `lastUsedAt`.
+**`ApiKey`** — `keyHash` (unique), `prefix`, `lastUsedAt`, and since 2026-12-06 `scope` (`"full"` or `"read"`, default `"full"`; see §23).
 
 **Job statuses:** `PENDING → RUNNING → DONE | FAILED | CANCELLED`.
 ⚠️ `CANCELLED` is written by the cancel route but is **not** in the `JobStatus` union in `src/lib/types.ts`, and is not a terminal case in the SSE switch.
@@ -285,12 +285,12 @@ No SSE, follow-up, PDF, cancel or delete under `/v1`.
 - `prefix` stored for display = `plainKey.slice(0, 16)` (schema comment says 8 — the code says 16).
 - Hash: **unsalted single-round SHA-256**, unique-indexed, so lookup is a direct `findUnique`.
 - Plaintext returned exactly once, from `POST /api/advisor/apikeys`.
-- `lastUsedAt` updated fire-and-forget. **No expiry, no scopes, no rate limiting.**
+- `lastUsedAt` updated fire-and-forget. **No expiry, no rate limiting.** Since 2026-12-06 a key has a scope, full or read-only (§23).
 
 ### 7.4 Job submission flow
 1. `auth()` → 401.
 2. BYOK gate → 403 if no `openRouterKey`.
-3. Validate challenge / strategyId / strategy resolves.
+3. Validate challenge / strategyId / strategy resolves, with `checkJobInput()` from `src/lib/jobs/create-job.ts`, the same check `/api/v1` and MCP use. It also refuses a question over the length limit (§23).
 4. Create `AdvisorJob` (`PENDING`). ⚠️ `executionMode` is **hard-coded `"instant"`** — an `"overnight"` request is silently downgraded.
 5. `switch (strategy.workflow)` → call orchestrator, **not awaited**, only `.catch(console.error)`. No queue, no worker process.
 6. Respond immediately; client opens SSE.
@@ -785,3 +785,53 @@ Rule: the largest answer measured in that kind of seat, plus half, doubled becau
 - **`monthly-model-review.sh`**, 07:00 UTC on the 1st: runs the monthly review headless with `claude -p`, with no shell tool and write access only to `/root/reports`, and emails its short answer. It recommends and changes nothing.
 - **`send-alert.mjs`** sends the email from inside the container with `AUTH_RESEND_KEY`. The recipient is `OPS_ALERT_EMAIL`, set in the crontab and never in the repository. With either blank, nothing is sent.
 - ⚠️ The app's Resend key is **`AUTH_RESEND_KEY`**. There is no `RESEND_API_KEY`: setting that name blank on a smoke container does nothing. A smoke container started with `docker run` has no key anyway, because only the variables passed with `-e` exist in it.
+
+---
+
+## 23. Read-only API keys, question length and job time limits (2026-12-06)
+
+Three guards added together. Each setting is an environment variable with a default in `docker-compose.yml`; a value that is not a whole number of 1 or more is ignored and the default applies.
+
+| Setting | Default | What it limits |
+|---|---|---|
+| `MAX_CHALLENGE_CHARS` | 200,000 | The question typed into the website's form |
+| `MAX_API_CHALLENGE_CHARS` | 20,000 | The `challenge` sent through MCP or `POST /api/v1/jobs` |
+| `JOB_MAX_MINUTES` | 60 | How long a job may stay PENDING or RUNNING |
+
+### API key scope
+- `ApiKey.scope` is `"full"` or `"read"`. Keys made before the column are full. `keyScopeOf()` in `src/lib/api-auth.ts` treats **anything that is not exactly `"full"` as read**, so an unknown value can never start a job.
+- The scope is chosen when the key is created (Settings → Developer API Keys → "Read only") and never changed. To change it, revoke the key and create a new one. There is no route that updates a key.
+- **MCP:** `createRightmindMcpServer()` does not register `rightmind_start_job` for a read key, so `tools/list` shows three tools and a direct call is an unknown tool. `startJob()` also refuses with `error_type` `read_only_key`, as a second lock.
+- **/api/v1:** `POST /jobs` and `POST /refine` answer 403 `{"error":"read_only_key"}` before the body is read. Refine is refused because it runs paid model calls. The GETs are unchanged.
+- ⚠️ **Rollback hazard, like the `AgentResponse` columns:** an image from before this column sees it as drift, `prisma db push` refuses, and the container crash-loops. A plain image rollback is not safe. The forward fix is to revert the code and keep the `scope` line in `schema.prisma`.
+
+### Question length
+- One check, `checkJobInput(strategyId, challenge, maxChars)`. Each door passes its own limit: the website `maxChallengeChars()`, v1 and MCP `maxApiChallengeChars()` (through `createJob()`).
+- The length is counted after trimming, in JavaScript string units, which is what is stored. An attached file is not counted.
+- A longer question gives reason `challenge_too_long` and starts nothing: MCP returns `error_type` `challenge_too_long` with `max_chars` and `received_chars`; v1 returns 400 with the same fields; the website's form shows a sentence with both numbers.
+- Why two limits: when the limit was added, four past website jobs were over 20,000 characters (the longest 165,457), and none had come through the API. An agent should send a distilled question.
+- All Angles children, follow-ups and refine are not checked: a child gets its parent's question, which was.
+
+### Job time limit
+- `src/lib/jobs/time-limit.ts`. `startTimeLimitSweep()` is called from `src/instrumentation.ts` after the restart sweep and runs `stopOverdueJobs()` every 5 minutes inside the server process. It must run there: `cancelJob()` only reaches orchestrators in the same process.
+- A job PENDING or RUNNING more than `JOB_MAX_MINUTES` after `createdAt` is cancelled (`cancelJob`), set to FAILED with error `Stopped: ran longer than N minutes.`, its progress frozen as the restart sweep does, its spend recorded with `recordedSpend()`, and logged with `console.error` as `[time-limit] Job <id> (<strategy>) stopped: …`. `onJobFailed()` then sends the webhook and failure email, as for any failed job.
+- An All Angles parent takes its running children with it, children first.
+- So a job can be stopped up to 5 minutes after its limit, and the first sweep is 5 minutes after the server starts.
+- **The orchestrator is asked to stop, not interrupted.** It notices at its next check (§4.6: once before the judge in Consensus Board; once per round in Stress Tester and Round Table), so calls already running, and in Stress Tester the rest of the round, still finish and are billed. A call that never returns is never interrupted: the job is FAILED for the user, and the promise stays in the process until a restart.
+- **FAILED is final.** Orchestrators write their job row only through `src/lib/jobs/job-state.ts`: `saveProgress()` writes only while the job is PENDING or RUNNING, and `settleJob()` (DONE, FAILED, CANCELLED) writes only if the job is not FAILED. A late result from a stopped job is dropped; its spend is brought up to date. Before this, `updateProgress` set RUNNING on every step and would have revived a stopped job.
+- A side effect: a job the user cancelled no longer flips back to RUNNING between the cancel and the orchestrator's stop.
+- The orchestrator's own log line for a job stopped this way still says "cancelled by user". The `[time-limit]` line is the true one.
+
+### Request body size
+Measured 2026-12-06 on this branch with `next dev` and a throwaway database, sending an over-long `challenge` and reading back `received_chars`:
+
+| Route | Result |
+|---|---|
+| `/api/mcp` | **4 MiB (4,194,304 bytes).** A larger request gets HTTP 413 with a JSON-RPC error, "Payload Too Large", from the MCP SDK's handler. 1 MiB was read in full |
+| `/api/v1/jobs` | **No limit found.** 1, 4, 8, 11, 16, 32 and 64 MiB were all read in full and then refused as `challenge_too_long` |
+
+- So on v1 the length limit is applied only after the whole body has been read into memory. Nothing in the app caps it. `src/proxy.ts` matches `/advisor/*` only, so Next.js does not buffer or cap API requests.
+- v1 accepts a base64 `file` in the same body, so a cap there has to leave room for attachments.
+- Not measured: production's own front (Caddy), which may set a lower limit than the app.
+
+

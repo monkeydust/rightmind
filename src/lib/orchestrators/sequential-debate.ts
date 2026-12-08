@@ -12,6 +12,7 @@ import { prisma } from "@/lib/db";
 import { callModel, MIN_ANSWER_CHARS, DEBATE_MAX_TOKENS, JUDGE_MAX_TOKENS } from "@/lib/llm";
 import { RunLog } from "@/lib/run-log";
 import { isJobCancelled, clearCancellation } from "@/lib/cancellation";
+import { saveProgress, settleJob } from "@/lib/jobs/job-state";
 import { onJobComplete, onJobFailed, recordedSpend } from "@/lib/job-complete";
 import { buildUserContent } from "@/lib/file-content";
 import { resolveModelForRole } from "@/lib/model-tier";
@@ -36,18 +37,12 @@ async function updateProgress(
   round?: number,
   totalRounds?: number
 ) {
-  await prisma.advisorJob.update({
-    where: { id: jobId },
-    data: {
-      progress: JSON.stringify({
+  await saveProgress(jobId, JSON.stringify({
         currentPhase: phase,
         currentRound: round,
         totalRounds,
         steps,
-      }),
-      status: "RUNNING",
-    },
-  });
+      }));
 }
 
 function getPrompt(
@@ -311,18 +306,20 @@ export async function orchestrateSequentialDebate({
     allSteps[judgeIdx].completedAt = new Date().toISOString();
 
     // ─── DONE ─────────────────────────────────────────────────────────────
-    await prisma.advisorJob.update({
-      where: { id: jobId },
-      data: {
-        status: "DONE",
-        // A cut-short answer anywhere in the run is stated at the end of the report.
-        report: run.withNotes(judgeResponse.content),
-        completedAt: new Date(),
-        totalCostUsd,
-        totalTokens,
-        progress: JSON.stringify({ currentPhase: "done", steps: allSteps }),
-      },
+    const saved = await settleJob(jobId, {
+      status: "DONE",
+      // A cut-short answer anywhere in the run is stated at the end of the report.
+      report: run.withNotes(judgeResponse.content),
+      completedAt: new Date(),
+      totalCostUsd,
+      totalTokens,
+      progress: JSON.stringify({ currentPhase: "done", steps: allSteps }),
     });
+    if (!saved) {
+      // The time limit failed this job while its last call was in flight. That record stands.
+      clearCancellation(jobId);
+      return;
+    }
 
     console.log(`[Job ${jobId}] ✅ Stress Tester complete.`);
     clearCancellation(jobId);
@@ -335,19 +332,16 @@ export async function orchestrateSequentialDebate({
     const phase = cancelled ? "cancelled" : "failed";
     if (cancelled) console.log(`[Job ${jobId}] 🛑 Stress Tester cancelled.`);
     else console.error(`[Job ${jobId}] ❌ Stress Tester failed:`, error);
-    await prisma.advisorJob.update({
-      where: { id: jobId },
-      data: {
-        status,
-        ...spend,
-        error: cancelled ? undefined : (error instanceof Error ? error.message : String(error)),
-        progress: JSON.stringify({
-          currentPhase: phase,
-          steps: allSteps.map((s) =>
-            s.status === "running" ? { ...s, status: phase } : s
-          ),
-        }),
-      },
+    await settleJob(jobId, {
+      status,
+      ...spend,
+      error: cancelled ? undefined : (error instanceof Error ? error.message : String(error)),
+      progress: JSON.stringify({
+        currentPhase: phase,
+        steps: allSteps.map((s) =>
+          s.status === "running" ? { ...s, status: phase } : s
+        ),
+      }),
     });
 
     if (!cancelled) {

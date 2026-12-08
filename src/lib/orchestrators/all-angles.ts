@@ -10,6 +10,7 @@ import { prisma } from "@/lib/db";
 import { callModel, parseJSON, JUDGE_MAX_TOKENS } from "@/lib/llm";
 import { RunLog } from "@/lib/run-log";
 import { isJobCancelled, clearCancellation } from "@/lib/cancellation";
+import { saveProgress, settleJob } from "@/lib/jobs/job-state";
 import { onJobComplete, onJobFailed, recordedSpend } from "@/lib/job-complete";
 import { buildUserContent } from "@/lib/file-content";
 import { resolveTierModel } from "@/lib/model-tier";
@@ -51,13 +52,7 @@ async function updateProgress(
   phase: string,
   steps: AgentStepProgress[]
 ) {
-  await prisma.advisorJob.update({
-    where: { id: jobId },
-    data: {
-      progress: JSON.stringify({ currentPhase: phase, steps }),
-      status: "RUNNING",
-    },
-  });
+  await saveProgress(jobId, JSON.stringify({ currentPhase: phase, steps }));
 }
 
 function getOrchestrator(workflow: string) {
@@ -299,17 +294,19 @@ export async function orchestrateAllAngles({
       metaSynthesis: parseJSON(judgeResponse.content),
     });
 
-    await prisma.advisorJob.update({
-      where: { id: jobId },
-      data: {
-        status: "DONE",
-        report: reportPayload,
-        completedAt: new Date(),
-        totalCostUsd,
-        totalTokens,
-        progress: JSON.stringify({ currentPhase: "done", steps }),
-      },
+    const saved = await settleJob(jobId, {
+      status: "DONE",
+      report: reportPayload,
+      completedAt: new Date(),
+      totalCostUsd,
+      totalTokens,
+      progress: JSON.stringify({ currentPhase: "done", steps }),
     });
+    if (!saved) {
+      // The time limit failed this job while its last call was in flight. That record stands.
+      clearCancellation(jobId);
+      return;
+    }
 
     console.log(`[Job ${jobId}] ✅ All Angles complete.`);
     clearCancellation(jobId);
@@ -322,19 +319,16 @@ export async function orchestrateAllAngles({
     const phase = cancelled ? "cancelled" : "failed";
     if (cancelled) console.log(`[Job ${jobId}] 🛑 All Angles cancelled.`);
     else console.error(`[Job ${jobId}] ❌ All Angles failed:`, error);
-    await prisma.advisorJob.update({
-      where: { id: jobId },
-      data: {
-        status,
-        ...spend,
-        error: cancelled ? undefined : (error instanceof Error ? error.message : String(error)),
-        progress: JSON.stringify({
-          currentPhase: phase,
-          steps: steps.map((s) =>
-            s.status === "running" ? { ...s, status: phase } : s
-          ),
-        }),
-      },
+    await settleJob(jobId, {
+      status,
+      ...spend,
+      error: cancelled ? undefined : (error instanceof Error ? error.message : String(error)),
+      progress: JSON.stringify({
+        currentPhase: phase,
+        steps: steps.map((s) =>
+          s.status === "running" ? { ...s, status: phase } : s
+        ),
+      }),
     });
 
     if (!cancelled) {

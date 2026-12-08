@@ -189,3 +189,96 @@ describe("POST /api/mcp protocol", () => {
     errors.mockRestore();
   });
 });
+
+describe("POST /api/mcp with a read-only key", () => {
+  let readKey: string;
+  beforeEach(() => {
+    readKey = fake.addUser("reader", "sk-or-test", "read");
+  });
+
+  it("lists exactly the three read tools: rightmind_start_job is not offered", async () => {
+    const { result } = await reply(await rpc("tools/list", {}, readKey));
+    const tools = result.tools as { name: string; description: string; annotations: { readOnlyHint: boolean } }[];
+
+    expect(tools.map((t) => t.name).sort()).toEqual(["rightmind_get_job", "rightmind_list_jobs", "rightmind_list_strategies"]);
+    expect(tools.every((t) => t.annotations.readOnlyHint)).toBe(true);
+    // No description sends the calling model looking for a tool it was not given.
+    expect(JSON.stringify(tools)).not.toContain("rightmind_start_job");
+    expect(tools.find((t) => t.name === "rightmind_list_strategies")?.description).toContain("read-only");
+  });
+
+  it("refuses a direct call to rightmind_start_job cleanly, and starts nothing", async () => {
+    const res = await rpc(
+      "tools/call",
+      { name: "rightmind_start_job", arguments: { strategy_id: "consensus-board", challenge: "Should we?" } },
+      readKey
+    );
+
+    expect(res.status).toBe(200);
+    const body = await reply(res);
+    // Either a JSON-RPC error or a tool error, never a result that started something.
+    expect(body.error ?? (body.result.isError ? body.result : undefined)).toBeTruthy();
+    expect(JSON.stringify(body)).toMatch(/rightmind_start_job|read_only_key/);
+    expect(fake.jobs).toHaveLength(0);
+  });
+
+  it("can still list strategies, list jobs and read a job of its own account", async () => {
+    fake.jobs.push({
+      id: "job-77", userId: "reader", strategyId: "consensus-board", modelTier: "dragon", status: "DONE",
+      challenge: "Should we?", report: "## Verdict\nYes.", progress: "[]", error: null, parentJobId: null,
+      totalCostUsd: 0.2, createdAt: new Date(), completedAt: new Date(),
+    });
+
+    expect((await callTool("rightmind_list_strategies", {}, readKey)).isError).toBeFalsy();
+    const listed = await callTool("rightmind_list_jobs", {}, readKey);
+    expect(JSON.stringify(listed.structuredContent)).toContain("job-77");
+    const job = await callTool("rightmind_get_job", { job_id: "job-77", wait_seconds: 0 }, readKey);
+    expect(job.content[1]).toEqual({ type: "text", text: "## Verdict\nYes." });
+  });
+
+  it("treats a key with an unknown stored scope the same way", async () => {
+    const odd = fake.addUser("odd", "sk-or-test", "write");
+    const { result } = await reply(await rpc("tools/list", {}, odd));
+
+    expect((result.tools as { name: string }[]).map((t) => t.name)).not.toContain("rightmind_start_job");
+  });
+
+  it("leaves a full key with all four tools", async () => {
+    const { result } = await reply(await rpc("tools/list"));
+
+    expect(result.tools).toHaveLength(4);
+  });
+});
+
+describe("POST /api/mcp question length", () => {
+  it("states the 20,000-character limit where a client decides whether to call", async () => {
+    const { result } = await reply(await rpc("tools/list"));
+    const start = (result.tools as { name: string; description: string; inputSchema: { properties: { challenge: { description: string } } } }[])
+      .find((t) => t.name === "rightmind_start_job")!;
+
+    expect(start.description).toContain("at most 20,000 characters");
+    expect(start.description).toContain("challenge_too_long");
+    expect(start.inputSchema.properties.challenge.description).toContain("At most 20,000 characters");
+  });
+
+  it("refuses a 20,001-character challenge with the limit and the length received, and starts nothing", async () => {
+    const result = await callTool("rightmind_start_job", { strategy_id: "consensus-board", challenge: "x".repeat(20_001), wait: false });
+
+    expect(result.isError).toBe(true);
+    expect(result.structuredContent).toMatchObject({
+      status: "error",
+      error_type: "challenge_too_long",
+      max_chars: 20_000,
+      received_chars: 20_001,
+    });
+    expect(String(result.structuredContent?.message)).toContain("No job was started");
+    expect(fake.jobs).toHaveLength(0);
+  });
+
+  it("accepts a challenge of exactly 20,000 characters", async () => {
+    const result = await callTool("rightmind_start_job", { strategy_id: "consensus-board", challenge: "x".repeat(20_000), wait: false });
+
+    expect(result.isError).toBeFalsy();
+    expect(fake.jobs).toHaveLength(1);
+  });
+});

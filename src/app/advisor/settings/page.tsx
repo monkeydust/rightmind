@@ -26,7 +26,8 @@ function SettingsContent() {
   const [togglingEmail, setTogglingEmail] = useState(false);
   
   // API Keys state
-  const [apiKeys, setApiKeys] = useState<{ id: string; name: string; prefix: string; createdAt: string }[]>([]);
+  const [apiKeys, setApiKeys] = useState<{ id: string; name: string; prefix: string; createdAt: string; scope?: "full" | "read" }[]>([]);
+  const [newApiKeyReadOnly, setNewApiKeyReadOnly] = useState(false);
   const [newApiKeyName, setNewApiKeyName] = useState("");
   const [createdKey, setCreatedKey] = useState<{ plainKey: string; name: string } | null>(null);
   const [creatingKey, setCreatingKey] = useState(false);
@@ -112,12 +113,13 @@ function SettingsContent() {
       const res = await fetch("/api/advisor/apikeys", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: newApiKeyName.trim() }),
+        body: JSON.stringify({ name: newApiKeyName.trim(), scope: newApiKeyReadOnly ? "read" : "full" }),
       });
       const data = await res.json();
       if (data.plainKey) {
         setCreatedKey({ plainKey: data.plainKey, name: data.name });
         setNewApiKeyName("");
+        setNewApiKeyReadOnly(false);
         // Reload list
         const keysRes = await fetch("/api/advisor/apikeys");
         const keysData = await keysRes.json();
@@ -346,11 +348,13 @@ function SettingsContent() {
         <div style={{ background: "var(--white)", border: "1px solid var(--rule)", borderRadius: "8px", padding: "20px" }}>
           <p style={{ fontSize: "13px", color: "var(--grey)", marginBottom: "16px", lineHeight: 1.5 }}>
             Create API keys to integrate RightMind into external services (e.g. OpenClaw, Telegram bots, or CI/CD pipelines). 
-            Anyone with these keys can run jobs on your behalf using your OpenRouter credits.
+            Anyone with a full-access key can run jobs on your behalf using your OpenRouter credits.
+            A read-only key can list strategies and read your jobs and reports, and cannot start anything.
+            A key&apos;s access is fixed when it is created: to change it, revoke the key and create a new one.
           </p>
 
           {/* Create new key */}
-          <div style={{ display: "flex", gap: "8px", marginBottom: "20px" }}>
+          <div style={{ display: "flex", gap: "8px", marginBottom: "8px" }}>
             <input 
               type="text" 
               placeholder="Key Name (e.g. 'OpenClaw Bot')" 
@@ -375,6 +379,15 @@ function SettingsContent() {
               {creatingKey ? "Creating..." : "Create new key"}
             </button>
           </div>
+
+          <label style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "13px", color: "var(--charcoal)", marginBottom: "20px", cursor: "pointer" }}>
+            <input
+              type="checkbox"
+              checked={newApiKeyReadOnly}
+              onChange={(e) => setNewApiKeyReadOnly(e.target.checked)}
+            />
+            Read only (cannot start jobs)
+          </label>
 
           {/* New Key Display (One-time) */}
           {createdKey && (
@@ -403,7 +416,12 @@ function SettingsContent() {
               {apiKeys.map((key) => (
                 <div key={key.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "12px", border: "1px solid var(--rule)", borderRadius: "6px", background: "var(--cream)" }}>
                   <div>
-                    <div style={{ fontWeight: 600, fontSize: "14px", color: "var(--charcoal)", marginBottom: "4px" }}>{key.name}</div>
+                    <div style={{ fontWeight: 600, fontSize: "14px", color: "var(--charcoal)", marginBottom: "4px" }}>
+                      {key.name}
+                      <span style={{ marginLeft: "8px", padding: "2px 6px", fontSize: "11px", fontWeight: 600, borderRadius: "4px", border: "1px solid var(--rule)", color: "var(--grey)", background: "var(--white)" }}>
+                        {key.scope === "read" ? "Read only" : "Full access"}
+                      </span>
+                    </div>
                     <code style={{ fontSize: "12px", color: "var(--grey)", fontFamily: "monospace" }}>{key.prefix}••••••••••••••••</code>
                   </div>
                   <button 

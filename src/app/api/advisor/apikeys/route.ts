@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/db";
 import { auth } from "@/auth";
 import { generateApiKey } from "@/lib/api-keys";
+import { keyScopeOf } from "@/lib/api-auth";
 
 export async function GET() {
   try {
@@ -18,10 +19,11 @@ export async function GET() {
         prefix: true,
         lastUsedAt: true,
         createdAt: true,
+        scope: true,
       },
     });
 
-    return Response.json({ keys });
+    return Response.json({ keys: keys.map((key) => ({ ...key, scope: keyScopeOf(key.scope) })) });
   } catch (error) {
     console.error("Failed to fetch API keys:", error);
     return Response.json({ error: "Internal Server Error" }, { status: 500 });
@@ -35,9 +37,14 @@ export async function POST(request: Request) {
       return Response.json({ error: "Not authenticated" }, { status: 401 });
     }
 
-    const { name } = await request.json();
+    const { name, scope: requestedScope } = await request.json();
     if (!name || typeof name !== "string" || name.trim().length === 0) {
       return Response.json({ error: "Invalid key name" }, { status: 400 });
+    }
+    // The scope is chosen here and never changed: to change it, revoke the key and make a new one.
+    const scope = requestedScope === undefined ? "full" : requestedScope;
+    if (scope !== "full" && scope !== "read") {
+      return Response.json({ error: 'Invalid scope. Use "full" or "read".' }, { status: 400 });
     }
 
     const { plainKey, keyHash, prefix } = generateApiKey();
@@ -48,6 +55,7 @@ export async function POST(request: Request) {
         name: name.trim(),
         keyHash,
         prefix,
+        scope,
       },
     });
 
@@ -57,6 +65,7 @@ export async function POST(request: Request) {
       name: newKey.name,
       prefix: newKey.prefix,
       plainKey, 
+      scope: keyScopeOf(newKey.scope),
       createdAt: newKey.createdAt,
     });
   } catch (error) {
