@@ -8,9 +8,10 @@
  */
 
 import { prisma } from "@/lib/db";
-import { checkJobInput, createJob, maxApiChallengeChars } from "@/lib/jobs/create-job";
+import { checkJobInput, createJob, maxApiChallengeChars, maxChallengeChars } from "@/lib/jobs/create-job";
 import { getAllStrategies } from "@/lib/strategies";
 import type { ModelTier } from "@/lib/types";
+import { buildChallengeQuestion } from "./challenge-job";
 import { reportAsMarkdown } from "./report";
 
 /** The client (Hermes) gives a tool call 120 seconds, so stop waiting well before that. */
@@ -154,9 +155,10 @@ function progressOf(raw: string) {
   };
 }
 
-function describeJob(job: JobRow, note?: string): ToolResult {
+function describeJob(job: JobRow, note?: string, challengedJobId?: string): ToolResult {
   const facts: Record<string, unknown> = {
     job_id: job.id,
+    ...(challengedJobId ? { challenged_job_id: challengedJobId } : {}),
     status: job.status,
     strategy_id: job.strategyId,
     tier: job.modelTier,
@@ -224,9 +226,70 @@ export function listStrategies(): ToolResult {
   };
 }
 
+function tooLong(what: string, chars: number, limit: number, advice: string): ToolResult {
+  return {
+    isError: true,
+    summary: {
+      status: "error",
+      error_type: "challenge_too_long",
+      message: `${what} is ${chars} characters; the limit is ${limit}. No job was started. ${advice}`,
+      max_chars: limit,
+      received_chars: chars,
+    },
+  };
+}
+
+/**
+ * The question for a job that challenges an earlier one: the caller's own
+ * finished job, laid out in the fixed template with the caller's text, if
+ * any, as an extra instruction. Someone else's job is the same as no job.
+ */
+async function challengeQuestion(
+  caller: Caller,
+  earlierJobId: string,
+  extra: string
+): Promise<{ question: string } | { refused: ToolResult }> {
+  const earlier = await prisma.advisorJob.findFirst({
+    where: { id: earlierJobId, userId: caller.id },
+    select: { id: true, strategyId: true, modelTier: true, status: true, challenge: true, report: true, createdAt: true, completedAt: true },
+  });
+  if (!earlier) {
+    return {
+      refused: toolError(
+        "job_not_found",
+        `No job with id "${earlierJobId}" belongs to this account, so there is nothing to challenge. No job was started. ` +
+          "rightmind_list_jobs shows the account's recent jobs."
+      ),
+    };
+  }
+  if (earlier.status !== "DONE" || !earlier.report?.trim()) {
+    const why =
+      earlier.status === "DONE"
+        ? "its status is DONE but it has no stored report"
+        : `its status is ${earlier.status}`;
+    return {
+      refused: {
+        isError: true,
+        summary: {
+          status: "error",
+          error_type: "job_not_done",
+          message:
+            `Job ${earlier.id} cannot be challenged: ${why}. Only a finished job with a report can be. No job was started. ` +
+            (FINISHED.has(earlier.status)
+              ? "Choose another job."
+              : "Wait for it with rightmind_get_job, then call again."),
+          challenged_job_id: earlier.id,
+          challenged_job_status: earlier.status,
+        },
+      },
+    };
+  }
+  return { question: buildChallengeQuestion({ ...earlier, report: earlier.report }, extra) };
+}
+
 export async function startJob(
   caller: Caller,
-  args: { strategy_id: string; challenge: string; tier: ModelTier; wait: boolean }
+  args: { strategy_id: string; challenge?: string; challenge_job_id?: string; tier: ModelTier; wait: boolean }
 ): Promise<ToolResult> {
   // A read key is never offered this tool. This is the second lock, should it be reached anyway.
   if (caller.readOnly) {
@@ -245,25 +308,49 @@ export async function startJob(
     );
   }
 
-  const checked = checkJobInput(args.strategy_id, args.challenge, maxApiChallengeChars());
+  const ownText = typeof args.challenge === "string" ? args.challenge.trim() : "";
+  const earlierJobId = typeof args.challenge_job_id === "string" ? args.challenge_job_id.trim() : "";
+  if (!ownText && !earlierJobId) {
+    return toolError(
+      "invalid_input",
+      "challenge is empty and no challenge_job_id was given. No job was started. Pass the question or decision to " +
+        "analyse, or the job_id of a finished job to challenge."
+    );
+  }
+
+  // What the caller wrote is held to the API's limit, with or without an earlier job.
+  const apiLimit = maxApiChallengeChars();
+  if (ownText.length > apiLimit) {
+    return tooLong(
+      "challenge",
+      ownText.length,
+      apiLimit,
+      "Shorten it to the question and the context the models need, then call again."
+    );
+  }
+
+  let question = ownText;
+  // A question built here holds a whole report, so it gets the website's limit.
+  let questionLimit = apiLimit;
+  if (earlierJobId) {
+    const built = await challengeQuestion(caller, earlierJobId, ownText);
+    if ("refused" in built) return built.refused;
+    question = built.question;
+    questionLimit = maxChallengeChars();
+  }
+
+  const checked = checkJobInput(args.strategy_id, question, questionLimit);
   if (!checked.ok) {
     if (checked.reason === "challenge_required") {
       return toolError("invalid_input", "challenge is empty. No job was started. Pass the question or decision to analyse.");
     }
     if (checked.reason === "challenge_too_long") {
-      const limit = maxApiChallengeChars();
-      return {
-        isError: true,
-        summary: {
-          status: "error",
-          error_type: "challenge_too_long",
-          message:
-            `challenge is ${checked.chars} characters; the limit is ${limit}. No job was started. ` +
-            "Shorten it to the question and the context the models need, then call again.",
-          max_chars: limit,
-          received_chars: checked.chars,
-        },
-      };
+      return tooLong(
+        `The question built from job ${earlierJobId} (its original question, its report and your challenge)`,
+        checked.chars,
+        questionLimit,
+        "That job is too long to challenge this way; no shorter call will work."
+      );
     }
     const ids = getAllStrategies().map((s) => s.id).join(", ");
     return toolError(
@@ -318,6 +405,7 @@ export async function startJob(
       strategyId: strategy.id,
       challenge,
       modelTier: tier,
+      maxChars: questionLimit,
     });
     if (!created.ok) throw new Error(`createJob rejected a checked request: ${created.reason}`);
     return { jobId: created.jobId, reused: false };
@@ -349,7 +437,8 @@ export async function startJob(
     job,
     started.reused
       ? "An identical request was already made in the last 10 minutes or is still running. This is that job; no new job was started."
-      : undefined
+      : undefined,
+    earlierJobId || undefined
   );
 }
 

@@ -108,8 +108,12 @@ describe("POST /api/mcp protocol", () => {
     ]);
 
     const start = tools.rightmind_start_job;
-    expect(Object.keys(start.inputSchema.properties).sort()).toEqual(["challenge", "strategy_id", "tier", "wait"]);
-    expect(start.inputSchema.required?.sort()).toEqual(["challenge", "strategy_id"]);
+    expect(Object.keys(start.inputSchema.properties).sort()).toEqual(["challenge", "challenge_job_id", "strategy_id", "tier", "wait"]);
+    // challenge is optional now: challenge_job_id can stand in for it.
+    expect(start.inputSchema.required?.sort()).toEqual(["strategy_id"]);
+    for (const word of ["challenge_job_id", "job_not_found", "job_not_done", "DONE", "belongs to this account"]) {
+      expect(start.description).toContain(word);
+    }
     expect(start.inputSchema.properties.tier).toMatchObject({ enum: ["dragon", "premium"], default: "dragon" });
     expect(start.annotations).toMatchObject({ readOnlyHint: false, openWorldHint: true, idempotentHint: false });
     expect(start.description).toMatch(/COSTS MONEY/);
@@ -279,6 +283,43 @@ describe("POST /api/mcp question length", () => {
     const result = await callTool("rightmind_start_job", { strategy_id: "consensus-board", challenge: "x".repeat(20_000), wait: false });
 
     expect(result.isError).toBeFalsy();
+    expect(fake.jobs).toHaveLength(1);
+  });
+});
+
+describe("POST /api/mcp challenge_job_id", () => {
+  async function finishedJob(userId: string) {
+    const job = await fake.prisma.advisorJob.create({
+      data: { userId, strategyId: "deep-dive", modelTier: "dragon", challenge: "Open a second shop?", status: "DONE", report: "Yes, in spring.", completedAt: new Date("2026-12-02T00:05:00Z") },
+    });
+    return job.id as string;
+  }
+
+  it("starts a job that challenges the caller's earlier job, without a challenge argument", async () => {
+    const earlier = await finishedJob("u1");
+    const res = await callTool("rightmind_start_job", { strategy_id: "consensus-board", challenge_job_id: earlier, wait: false });
+    expect(res.isError).toBeFalsy();
+    expect(res.structuredContent).toMatchObject({ status: "PENDING", challenged_job_id: earlier, tier: "dragon" });
+    const stored = fake.jobs.find((j) => j.id === res.structuredContent?.job_id);
+    expect(String(stored?.challenge)).toMatch(/^Challenge an earlier RightMind analysis\. /);
+    expect(String(stored?.challenge)).toContain("Yes, in spring.");
+
+    const again = await callTool("rightmind_start_job", { strategy_id: "consensus-board", challenge_job_id: earlier, wait: false });
+    expect(again.structuredContent?.job_id).toBe(res.structuredContent?.job_id);
+    expect(fake.jobs).toHaveLength(2);
+  });
+
+  it("answers tool errors for another account's job and for no challenge at all, and starts nothing", async () => {
+    fake.addUser("u2");
+    const theirs = await finishedJob("u2");
+    const notMine = await callTool("rightmind_start_job", { strategy_id: "consensus-board", challenge_job_id: theirs, wait: false });
+    expect(notMine.isError).toBe(true);
+    expect(notMine.structuredContent).toMatchObject({ error_type: "job_not_found" });
+    expect(JSON.stringify(notMine)).not.toContain("Yes, in spring.");
+
+    const nothing = await callTool("rightmind_start_job", { strategy_id: "consensus-board", wait: false });
+    expect(nothing.isError).toBe(true);
+    expect(nothing.structuredContent).toMatchObject({ error_type: "invalid_input" });
     expect(fake.jobs).toHaveLength(1);
   });
 });
