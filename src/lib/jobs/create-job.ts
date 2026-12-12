@@ -82,13 +82,19 @@ export interface NewJob {
   webhookUrl?: string | null;
   webhookSecret?: string | null;
   file?: FileAttachment;
+  /**
+   * The length limit to apply instead of the API's. Only for a question the
+   * server built itself (MCP's challenge_job_id), whose caller-written part
+   * has already been held to the API's limit.
+   */
+  maxChars?: number;
 }
 
 export type CreateJobResult = { ok: true; jobId: string; status: "PENDING" } | JobRefusal;
 
 export async function createJob(input: NewJob): Promise<CreateJobResult> {
-  // createJob is the API's door (v1 and MCP), so it applies the API's limit.
-  const checked = checkJobInput(input.strategyId, input.challenge, maxApiChallengeChars());
+  // createJob is the API's door (v1 and MCP), so it applies the API's limit unless told otherwise.
+  const checked = checkJobInput(input.strategyId, input.challenge, input.maxChars ?? maxApiChallengeChars());
   if (!checked.ok) return checked;
   const { strategy, challenge } = checked;
   const modelTier: ModelTier = input.modelTier === "dragon" ? "dragon" : "premium";

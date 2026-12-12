@@ -812,6 +812,17 @@ Three guards added together. Each setting is an environment variable with a defa
 - Why two limits: when the limit was added, four past website jobs were over 20,000 characters (the longest 165,457), and none had come through the API. An agent should send a distilled question.
 - All Angles children, follow-ups and refine are not checked: a child gets its parent's question, which was.
 
+### Challenging an earlier job (MCP only)
+- `rightmind_start_job` takes an optional `challenge_job_id`: the id of a job that belongs to the caller and is DONE. The new job is asked to prove or disprove that job's findings. Added 2026-12-12 so that intent.dev, which keeps no question or report text, can ask for a second opinion by job id alone.
+- `src/lib/mcp/challenge-job.ts` builds the question from a **fixed template**: four instruction lines, `## Original question` (the earlier job's challenge), `## Initial report (RightMind job <id>, <strategy name>, <tier>, <YYYY-MM-DD>)` (the earlier report through `reportAsMarkdown`, so All Angles is markdown, not JSON), and, when the caller also sent `challenge`, `## Additional instruction from the user`. The wording is a decision and callers are told it: do not edit it in passing. The date is the day the earlier report was finished, UTC.
+- With `challenge_job_id`, `challenge` is optional. With neither: `invalid_input`.
+- **Two limits apply.** The caller's own `challenge` is held to `MAX_API_CHALLENGE_CHARS`; the built question to `MAX_CHALLENGE_CHARS`, passed to `createJob()` as `maxChars`. Both failures are `challenge_too_long`.
+- Errors, none of which starts a job: `job_not_found` (unknown id, or another account's job: the two answers are identical by design), `job_not_done` (gives the status; also a DONE job with no stored report).
+- **Nothing is stored about the link.** The new job is an ordinary top-level job: no `parentJobId` (that would hide it from lists and caps), no new column. `challenged_job_id` is in the reply to that start call only; `rightmind_get_job` does not repeat it. The link survives only as the job id inside the stored question.
+- **Repeats cost nothing:** the built text is identical each time, so the existing guard (same strategy, tier and text within 10 minutes, or while running) returns the same job.
+- The strategy and tier are the ones passed in the call, not the earlier job's. Caps count it like any other start.
+- `/api/v1` and the website have no such option.
+
 ### Job time limit
 - `src/lib/jobs/time-limit.ts`. `startTimeLimitSweep()` is called from `src/instrumentation.ts` after the restart sweep and runs `stopOverdueJobs()` every 5 minutes inside the server process. It must run there: `cancelJob()` only reaches orchestrators in the same process.
 - A job PENDING or RUNNING more than `JOB_MAX_MINUTES` after `createdAt` is cancelled (`cancelJob`), set to FAILED with error `Stopped: ran longer than N minutes.`, its progress frozen as the restart sweep does, its spend recorded with `recordedSpend()`, and logged with `console.error` as `[time-limit] Job <id> (<strategy>) stopped: …`. `onJobFailed()` then sends the webhook and failure email, as for any failed job.
